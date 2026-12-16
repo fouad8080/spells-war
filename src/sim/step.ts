@@ -26,8 +26,56 @@ function powderstep(world :World,x:number , y:number ,tick:number):void{
 
     }
 }
-// ضع هذا مكان الدوال الثلاث القديمة: chekingvoid و chekingdownvoid و liqudestep
-// (احذف frane المكررة داخل الدالتين، فهي هنا ثابت واحد)
+
+
+function pressuretest(world:World,y1:number,y2:number){
+    let first_pressure=0;
+    let secend_pressure=0;
+    
+    for (let x = 0; x < world.width; x++) {
+        if(world.get(x,y1)===material.water) first_pressure++;
+        if(world.get(x,y2)===material.water) secend_pressure++;
+    }
+
+    const Difrent_Pressure=Math.floor(Math.abs(secend_pressure-first_pressure)/2);
+    
+    let counter=0;
+
+    for (let x = 0; x < world.width; x++) {
+        if(counter<=Difrent_Pressure){
+            if(first_pressure > secend_pressure){
+                if(world.get(x,y1)===material.water){
+                    world.set(x,y1,material.empty)
+
+
+                    counter++;
+                }
+                if(world.get(x+Difrent_Pressure,y2)===material.water){
+                    for (let i = Difrent_Pressure; i >= 0; i--) {
+                        world.set(i,y2,material.water)
+                    }
+
+                }
+            }
+            else{
+                if(world.get(x,y2)===material.water){
+                    world.set(x,y2,material.empty)
+
+
+                    counter++;
+                }
+                if(world.get(x+Difrent_Pressure,y1)===material.water){
+                    for (let i = Difrent_Pressure; i >= 0; i--) {
+                        world.set(i,y1,material.water)
+                    }
+
+                }
+            }  
+        }
+
+        else x=world.width
+    }
+}
 
 const frane = 400
 
@@ -51,7 +99,7 @@ function chekingdownvoid(world: World, cellx: number, celly: number, dir: number
 // محاولة حركة أفقية واحدة في الاتجاه dir. تعيد true إن تحركت الخلية.
 // المضغوطة (فوقها ماء) تذهب إلى أبعد خلية فارغة، وغير المضغوطة تذهب فقط إلى مكان تسقط فيه.
 function sidestep(world: World, x: number, y: number, dir: number, pressured: boolean): boolean {
-    if (world.get(x + dir, y) !== material.empty) return false
+    
     const target = pressured ? chekingvoid(world, x, y, dir) : chekingdownvoid(world, x, y, dir)
     if (target === x) return false
     world.move(x, y, target, y)
