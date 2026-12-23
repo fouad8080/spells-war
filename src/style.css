@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
 #pixel{
-    background-color: #000000;
-    
+    background-color: rgb(235, 235, 235);
+    image-rendering: pixelated;
 }
