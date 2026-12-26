@@ -11,7 +11,10 @@ const palettetable :Record<materialid,rgb> = {
     [material.wood]:[147, 89, 50],
     [material.steam]:[235, 235, 235],
     [material.flame]:[255, 150, 30],
-
+    [material.waterwall]: [90, 150, 255],
+    [material.firewall]: [255, 90, 40],
+    [material.ice]: [180, 230, 255],
+    [material.lava]: [230, 60, 10],
 }
 
 export function palette(id:materialid){

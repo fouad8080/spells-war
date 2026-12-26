@@ -18,7 +18,7 @@ export function cleargaz(world: World,tick:number) : void{
 // يحسب تدفق زوج واحد (a, b) من الحالة القديمة ويكتب النتيجة في النسخة الجديدة
   function gasflow(world: World, ax: number, ay: number, bx: number, by: number): void {
     // خارج الحدود تعيد get جدارًا، فينعكس الغاز دون شرط إضافي
-    if (world.get(bx, by) !== material.empty) return
+    if (world.get(ax, ay) !== material.empty || world.get(bx, by) !== material.empty) return
 
     const w = world.width
     const a = ay * w + ax

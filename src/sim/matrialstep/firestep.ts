@@ -2,6 +2,9 @@ import type { materialid } from "../material";
 import { materialinfo } from "../materialinfo";
 import type { World } from "../world";
 
+
+const FIRE_HEAT = 600 // تحت 1000، فلا تصهر الحجر
+
 export function firestep(world: World, tick: number) {
     const w = world.width
     const ignitions: number[] = []   // تُشعل بعد الحلقة
@@ -19,6 +22,7 @@ export function firestep(world: World, tick: number) {
         const x = i % w
         const y = Math.floor(i / w)
         world.wake(world.chunkid(x, y))   // ← هذا
+        if (world.temp[i]! < FIRE_HEAT) world.settemp(x, y, FIRE_HEAT)
         if (x > 0) trySpread(i - 1)
         if (x + 1 < w) trySpread(i + 1)
         if (y > 0) trySpread(i - w)

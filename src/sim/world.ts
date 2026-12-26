@@ -2,8 +2,12 @@ import { material,type materialid ,kind,kindOf} from "./material";
 import { bodystate, type Body } from "./body";
 import { materialinfo } from "./materialinfo";
 import { type Reactant,FIRE } from "./reactions";
+import type { Cast } from "./spells/cast"
+import type { Player } from "./player"
 
 
+
+export const AMBIENT = 20
 export class World {
     readonly height : number;
     readonly width : number;
@@ -22,6 +26,10 @@ export class World {
     private freeids: number[] = [];         // أرقام محرَّرة، آخر محرَّر يُستعمل أولًا
     readonly burning: Uint8Array;
     readonly done: Uint8Array;
+    readonly temp: Int16Array;
+    readonly hot: Uint8Array;
+    casts: Cast[] = [];
+    players: Player[] = []
 
     constructor(width:number,height:number) {
         this.width = width;
@@ -34,11 +42,13 @@ export class World {
         this.gastype = new Uint8Array(width*height);
         this.groupid = new Uint16Array(width*height);
         this.done = new Uint8Array(width*height);
+        this.temp = new Int16Array(width*height).fill(20);
         this.groups = [undefined];
         this.chunkheight = 36;
         this.chunkwidth = 40;
         this.chunksPerRow = Math.floor(width/this.chunkwidth);
         this.chunksPercol = Math.floor(height/this.chunkheight);
+        this.hot = new Uint8Array(this.chunksPerRow * this.chunksPercol);
         if( width % this.chunkwidth !== 0 || height % this.chunkheight  !== 0) console.error("the dimantion of world is not dividable") ;
         
         this.idle = new Uint8Array(Math.floor((width/this.chunkwidth)*(height/this.chunkheight)));
@@ -125,10 +135,21 @@ export class World {
         this.burning[i] = info.burnTime;
     }
     move(x:number,y:number,ch_x:number,ch_y:number){
-        this.set(ch_x,ch_y,this.get(x,y))
-        this.moved[ch_y*this.width +ch_x]=1;
-        
-        this.set(x,y,material.empty)
+        const burn = this.burning[y*this.width + x]!     // 1. احفظ العدّاد
+        this.set(ch_x,ch_y,this.get(x,y))                // 2. انقل المادة (تصفّر عدّاد الجديد)
+        this.burning[ch_y*this.width + ch_x] = burn      // 3. أعد العدّاد
+        this.moved[ch_y*this.width + ch_x] = 1
+        this.set(x,y,material.empty)                     // 4. امسح القديم
+        this.swaptemp(x, y, ch_x, ch_y)
+    }
+
+    swaptemp(x1: number, y1: number, x2: number, y2: number) {
+        const a = y1 * this.width + x1, b = y2 * this.width + x2
+        const heat = this.temp[a]!
+        this.temp[a] = this.temp[b]!
+        this.temp[b] = heat
+        this.markheat(a)
+        this.markheat(b)
     }
 
     chunkid(x:number,y:number) {
@@ -204,5 +225,16 @@ export class World {
         if (!this.isBounds(x, y)) return
         this.burning[y * this.width + x] = 0
         this.wake(this.chunkid(x, y))
+    }
+
+    markheat(i: number) {
+        if (this.temp[i] === AMBIENT) return
+        this.hot[this.chunkid(i % this.width, Math.floor(i / this.width))] = 1
+    }
+    settemp(x: number, y: number, value: number) {
+        if (!this.isBounds(x, y)) return
+        const i = y * this.width + x
+        this.temp[i] = value
+        this.markheat(i)
     }
 }

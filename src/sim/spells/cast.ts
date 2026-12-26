@@ -1,0 +1,117 @@
+import { material, kind ,type materialid} from "../material"
+import {type Spell ,spellCost , type Element} from "./spell"
+import type { World } from "../world"
+import { spawn } from "../spawn"
+import { PW, PH, type Player } from "../player"
+import { place } from "../spawn"
+import { materialinfo } from "../materialinfo"
+
+
+export type Dir = -1 | 0 | 1
+
+export type Cast = { spell: Spell; owner: Player; x: number; y: number; dx: Dir; dy: Dir; wait: number; traveled: number; sx: number; sy: number; fade: number,age: number; cells: number[] }
+export const BEAM_FADE = 10
+
+const CAST_GAP = 30
+const OUT = 3 // المسافة خارج الجسم
+
+// نقطة الخروج: خارج الجسم في اتجاه التصويب
+function origin(p: Player, dx: Dir, dy: Dir) {
+    return {
+        x: dx < 0 ? p.x - 1 - OUT : dx > 0 ? p.x + PW + OUT : p.x + (PW >> 1),
+        y: dy < 0 ? p.y - 1 - OUT : dy > 0 ? p.y + PH + OUT : p.y + (PH >> 1),
+    }
+}
+
+// لا جدار ولا صلب من حافة الجسم حتى نقطة الخروج
+function clear(world: World, x: number, y: number, dx: Dir, dy: Dir): boolean {
+    for (let k = 0; k <= OUT; k++) {
+        const t = world.getkind(x - dx * k, y - dy * k)
+        if (t === kind.walls || t === kind.solid) return false
+    }
+    return true
+}
+
+export function pressCast(world: World, spell: Spell, owner: Player, dx: Dir, dy: Dir, tick: number): boolean {
+    if (tick < owner.castReadyAt || (dx === 0 && dy === 0)) return false
+    const o = origin(owner, dx, dy)
+    if (!clear(world, o.x, o.y, dx, dy)) return false // لا يُحتسب فاصل الإلقاء
+    const cost = spellCost(spell)
+    if (owner.mana < cost) return false
+    owner.mana -= cost
+    owner.castReadyAt = tick + spell.castTime + CAST_GAP
+    world.casts.push({ spell, owner, ...o, dx, dy, wait: spell.castTime + spell.startDelay, traveled: 0, sx: o.x, sy: o.y, fade: 0,age: 0, cells: []})
+    return true
+}
+const wallMaterial: Record<Element, materialid> = { water: material.waterwall, fire: material.firewall }
+
+function wallstep(world: World, c: Cast, s: Extract<Spell, { form: "wall" }>): boolean {
+    const m = wallMaterial[s.element]
+    if (c.age === 0) { // البناء مرة واحدة
+        c.x += c.dx * s.distance
+        c.y += c.dy * s.distance
+        const ty = c.dx !== 0 && c.dy !== 0 ? 0 : c.dy
+        for (let t = 0; t < s.height; t++)
+            for (let k = 0; k < s.width; k++) {
+                const a = k - (s.width >> 1)
+                const x = c.x - c.dy * a + c.dx * t, y = c.y + c.dx * a + ty * t
+                if (world.get(x, y) !== material.empty) continue
+                world.set(x, y, m)
+                if (materialinfo[m].startsBurning) world.ignite(x, y)
+                c.cells.push(y * world.width + x) // نتذكر ما وضعناه
+            }
+    }
+    const info = materialinfo[m]
+    if (info.startsBurning)
+        for (const i of c.cells) if (world.cells[i] === m) world.burning[i] = info.burnTime
+
+    if (++c.age < s.duration) return false
+    for (const i of c.cells) { // التحلل إلى العنصر
+        const x = i % world.width, y = Math.floor(i / world.width)
+        if (world.get(x, y) !== m) continue
+        world.set(x, y, material.empty)
+        place(world, x, y, s.element)
+    }
+    for (const e of s.on.expire) spawn(world, c.x, c.y, s.element, e)
+    return true
+}
+// ترجع true حين ينتهي الإلقاء
+function advance(world: World, c: Cast): boolean {
+    const s = c.spell
+    if (s.form === "wall") return wallstep(world, c, s)
+    const steps = s.form === "beam" ? s.range : s.speed
+    if (s.form === "beam") { c.sx = c.x; c.sy = c.y } // بداية الشعاع
+    for (let i = 0; i < steps; i++) {
+        const nx = c.x + c.dx, ny = c.y + c.dy
+        if (world.get(nx, ny) !== material.empty) {
+            for (const e of s.on.impact) spawn(world, c.x, c.y, s.element, e)
+            return true
+        }
+        c.x = nx
+        c.y = ny
+        c.traveled++
+        if (c.traveled >= s.range) {
+            for (const e of s.on.expire) spawn(world, c.x, c.y, s.element, e)
+            return true
+        }
+    }
+    return false
+}
+
+
+
+export function caststep(world: World) {
+    world.casts = world.casts.filter(c => {
+        if (c.fade > 0) return --c.fade > 0 // أصاب، وينتظر الاختفاء
+        if (c.wait > c.spell.startDelay) { // قيد الإنشاء: يتبع اللاعب
+            Object.assign(c, origin(c.owner, c.dx, c.dy))
+            c.wait--
+            // عند الانفصال: إن صار داخل جدار تفشل
+            return c.wait > c.spell.startDelay || clear(world, c.x, c.y, c.dx, c.dy)
+        }
+        if (c.wait > 0) { c.wait--; return true }
+                const done = advance(world, c)
+        if (done && c.spell.form === "beam") { c.fade = BEAM_FADE; return true }
+        return !done
+    })
+}

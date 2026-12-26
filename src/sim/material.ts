@@ -7,7 +7,11 @@ export const material ={
     stone:5,
     wood:6,
     steam:7,
-    flame:8
+    flame:8,
+    waterwall:9,
+    firewall:10,
+    ice:11,
+    lava:12,
 } as const;
 
 export type materialid = (typeof material)[keyof typeof material]
@@ -33,5 +37,9 @@ export const kindOf : Record<materialid, kindid>= {
     [material.stone] : kind.solid,
     [material.wood] : kind.solid,
     [material.steam] : kind.gas,
-    [material.flame]: kind.none,   
+    [material.flame]: kind.powder,   
+    [material.waterwall]: kind.walls,
+    [material.firewall]: kind.walls,
+    [material.ice]: kind.solid,
+    [material.lava]: kind.liquid,
 }

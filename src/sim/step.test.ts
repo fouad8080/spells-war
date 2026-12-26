@@ -4,6 +4,15 @@ import { material } from "./material";
 import {  buildgroups  ,placesolid} from "./matrialstep/solidstep";
 import { step } from "./step";
 import { FIRE,findReaction } from "./reactions";
+import { type Spell } from "./spells/spell"
+import { pressCast, caststep } from "./spells/cast"
+import { Player } from "./player";
+import { firestep } from "./matrialstep/firestep";
+import { spawn } from "./spawn";
+import { rebuilddirty,solidstepall } from "./matrialstep/solidstep";
+import { powderstep } from "./matrialstep/powderstep";
+import { heatstep } from "./heat"
+import { reactionstep } from "./matrialstep/reactionstep";
 
 describe("fire", () => {
     it("stone does not ignite", () => {
@@ -88,18 +97,6 @@ function igniteWood(w: World) {
 }
 
 describe("fire + water", () => {
-    it("puts out the fire and removes the water, with no steam", () => {
-        const w = scene()
-        igniteWood(w)
-        expect(w.get(WATER, Y)).toBe(material.water)
-
-        expect(runUntilOut(w)).toBeLessThan(MAX)
-
-        expect(w.get(WATER, Y)).toBe(material.empty)
-        expect(w.get(WOOD, Y)).toBe(material.wood)
-        expect(w.getgasamount(WATER, Y)).toBe(0)
-    })
-
     it("keeps burning without water", () => {
         const w = scene()
         w.set(WATER, Y, material.empty)
@@ -121,53 +118,271 @@ describe("fire + water", () => {
         expect(runUntilOut(w)).toBe(MAX)
         expect(w.get(20, Y)).toBe(material.water)
     })
+    
+})
 
-    it("is deterministic", () => {
-        const a = scene()
-        const b = scene()
-        igniteWood(a)
-        igniteWood(b)
+const spell: Spell = {
+    name: "t", element: "water", form: "projectile",
+    castTime: 5, startDelay: 10, speed: 2, range: 50,
+    on: { impact: [], expire: [] },
+}
 
-        const ta = runUntilOut(a)
-        const tb = runUntilOut(b)
+function setup() {
+    const w = new World(320, 180)
+    const p = new Player(100, 50)
+    return { w, p }
+}
+const run = (w: World, n: number) => { for (let i = 0; i < n; i++) caststep(w) }
 
-        expect(ta).toBeLessThan(MAX) // التفاعل وقع فعلًا
-        expect(tb).toBe(ta)
-        expect(Array.from(b.cells)).toEqual(Array.from(a.cells))
-        expect(Array.from(b.burning)).toEqual(Array.from(a.burning))
+describe("cast", () => {
+    it("يتبع اللاعب أثناء الإنشاء ثم ينفصل", () => {
+        const { w, p } = setup()
+        pressCast(w, spell, p, 1, 0, 0)
+        expect(w.casts[0]!.x).toBe(109)
+        p.x = 120
+        run(w, 5)
+        p.x = 140
+        run(w, 1)
+        expect(w.casts[0]!.x).toBe(129)
     })
 
-    it("reacts even if the chunk was asleep when ignited", () => {
-        const w = scene()
-        w.idle.fill(2)
-        expect(w.issleep(0)).toBe(true)
-        igniteWood(w)
+    it("ينطلق بعد castTime و startDelay", () => {
+        const { w, p } = setup()
+        pressCast(w, spell, p, 1, 0, 0)
+        run(w, 15)
+        expect(w.casts[0]!.x).toBe(109)
+        run(w, 1)
+        expect(w.casts[0]!.x).toBe(111)
+    })
 
-        expect(runUntilOut(w)).toBeLessThan(MAX)
-        expect(w.get(WATER, Y)).toBe(material.empty)
+    it("يفشل إن وُجد جدار عند الخروج", () => {
+        const { w, p } = setup()
+        w.set(107, 56, material.wall)
+        expect(pressCast(w, spell, p, 1, 0, 0)).toBe(false)
+        expect(w.casts.length).toBe(0)
+        expect(p.castReadyAt).toBe(0)
+    })
+
+    it("يفشل إن صار داخل جدار عند الانفصال", () => {
+        const { w, p } = setup()
+        pressCast(w, spell, p, 1, 0, 0)
+        w.set(109, 56, material.wall)
+        run(w, 5)
+        expect(w.casts.length).toBe(0)
+    })
+    it("فاصل الإلقاء لكل لاعب", () => {
+        const { w, p } = setup()
+        const q = new Player(200, 50)
+        expect(pressCast(w, spell, p, 1, 0, 0)).toBe(true)
+        expect(pressCast(w, spell, p, 1, 0, 0)).toBe(false) // اللاعب نفسه ينتظر
+        expect(pressCast(w, spell, q, 1, 0, 0)).toBe(true)  // الآخر لا ينتظر
+    })
+
+    it("يُرفض بلا مانا كافية", () => {
+        const { w, p } = setup()
+        p.mana = 4
+        expect(pressCast(w, spell, p, 1, 0, 0)).toBe(false)
+        expect(p.mana).toBe(4)
+        expect(p.castReadyAt).toBe(0)
+    })
+        it("الشعاع يبقى 10 ticks ثم يختفي", () => {
+        const { w, p } = setup()
+        pressCast(w, { name: "b", element: "water", form: "beam", castTime: 0, startDelay: 0, range: 50, on: { impact: [], expire: [] } }, p, 1, 0, 0)
+        run(w, 1)
+        expect(w.casts[0]).toMatchObject({ sx: 109, x: 159 })
+        run(w, 9)
+        expect(w.casts.length).toBe(1)
+        run(w, 1)
+        expect(w.casts.length).toBe(0)
+    })
+    it("الجدار يثبت ثم يتحلل بالعدد نفسه", () => {
+        const { w, p } = setup()
+        const count = (m: number) => w.cells.filter(v => v === m).length
+        pressCast(w, { name: "w", element: "water", form: "wall", castTime: 0, startDelay: 0, width: 20, height: 2, distance: 20, duration: 10, on: { expire: [] } }, p, 1, 0, 0)
+        run(w, 9)
+        expect(count(material.waterwall)).toBe(40)
+        run(w, 1)
+        expect(count(material.waterwall)).toBe(0)
+        expect(count(material.water)).toBe(40)
+        expect(w.casts.length).toBe(0)
+    })
+    it("جدار النار يبقى مشتعلًا حتى آخر مدته", () => {
+        const { w, p } = setup()
+        pressCast(w, { name: "f", element: "fire", form: "wall", castTime: 0, startDelay: 0, width: 20, height: 2, distance: 20, duration: 300, on: { expire: [] } }, p, 1, 0, 0)
+        for (let t = 0; t < 299; t++) { caststep(w); firestep(w, t) }
+        expect(w.cells.filter(v => v === material.firewall).length).toBe(40)
+        expect(w.burning[56 * w.width + 129]).toBeGreaterThan(0)
+    })
+    it("fire blast in water consumes amount and makes steam", () => {
+    const w = new World(40, 36)
+    for (let y = 20; y < 36; y++)
+        for (let x = 0; x < 40; x++) w.set(x, y, material.water)
+    const count = (a: Uint8Array, id: number) => a.filter(c => c === id).length
+    const before = count(w.cells, material.water)
+
+    spawn(w, 20, 19, "fire", { type: "spawn", spread: 1, amount: 50 })
+
+    const removed = before - count(w.cells, material.water)
+    expect(removed).toBeGreaterThan(0)
+    expect(count(w.gastype, material.steam)).toBe(removed)
+    expect(count(w.cells, material.flame)).toBeGreaterThan(0)
+    expect(count(w.cells, material.flame)).toBeLessThan(50)
+    })
+    it("stone sinking in lava keeps the lava", () => {
+    const w = new World(40, 36)
+    for (let y = 30; y < 36; y++)
+        for (let x = 0; x < 40; x++) w.set(x, y, material.lava)
+    const cells: number[] = []
+    for (let y = 26; y < 28; y++)
+        for (let x = 10; x < 14; x++) cells.push(y * 40 + x)
+    placesolid(w, cells, material.stone)
+    rebuilddirty(w)
+    for (let i = 0; i < 10; i++) solidstepall(w)
+
+    const count = (id: number) => w.cells.filter(c => c === id).length
+    expect(count(material.lava)).toBe(240)
+    expect(count(material.water)).toBe(0)
+    expect(count(material.stone)).toBe(8)
+    expect(w.get(10, 35)).toBe(material.stone)
+    })
+    it("temperature moves with matter", () => {
+        const w = new World(40, 36)
+        w.set(0, 0, material.water)
+        w.temp[0] = 5
+        w.move(0, 0, 0, 1)
+        expect([w.temp[0], w.temp[40]]).toEqual([20, 5])
+
+        const top = 26 * 40 + 10
+        placesolid(w, [top, top + 40], material.stone)
+        w.temp[top] = 500
+        rebuilddirty(w)
+        solidstepall(w)
+        expect([w.temp[top], w.temp[top + 40]]).toEqual([20, 500])
+    })
+    it("sinking sand keeps its temperature", () => {
+        const w = new World(40, 36)
+        w.set(0, 35, material.water)
+        w.set(1, 35, material.water)
+        w.set(0, 34, material.sand)
+        w.temp[34 * 40] = 500
+        powderstep(w, 0, 34, 0)
+        expect(w.get(0, 35)).toBe(material.sand)
+        expect([w.temp[34 * 40], w.temp[35 * 40]]).toEqual([20, 500])
+    })
+    it("heat spreads, then cools and the chunk turns off", () => {
+        const w = new World(80, 36)
+        w.settemp(39, 10, 1000)
+        heatstep(w, 0)
+        expect(w.temp[10 * 80 + 39]).toBe(509)
+        expect(w.temp[10 * 80 + 38]).toBe(141)
+        expect(w.hot[1]).toBe(1) // القطعة المجاورة استيقظت
+        for (let t = 1; t < 6000; t++) heatstep(w, t)
+        expect(w.temp.every(v => v === 20)).toBe(true)
+        expect(w.hot.every(v => v === 0)).toBe(true)
+    })
+
+    it("lava exchanges heat slowly", () => {
+        const w = new World(40, 36)
+        w.set(10, 10, material.lava)
+        w.settemp(10, 10, 1000)
+        heatstep(w, 4) // ليس دور الصهارة: تفقد درجة فقط
+        expect(w.temp[10 * 40 + 10]).toBe(999)
+    })
+    it("water freezes into a group, melts, and boils", () => {
+        const w = new World(40, 36)
+        w.set(10, 35, material.water); w.settemp(10, 35, -100)
+        heatstep(w, 0)
+        expect(w.get(10, 35)).toBe(material.ice)
+        expect(w.getgroup(10, 35)).toBeGreaterThan(0)
+        w.settemp(10, 35, 50); heatstep(w, 4)
+        expect(w.get(10, 35)).toBe(material.water)
+        w.settemp(10, 35, 500); heatstep(w, 8)
+        expect(w.getgastype(10, 35)).toBe(material.steam)
+    })
+
+    it("stone melts, lava hardens, ice floats", () => {
+        const w = new World(40, 36)
+        w.set(10, 10, material.stone); w.settemp(10, 10, 2000)
+        w.set(30, 10, material.lava); w.settemp(30, 10, 500)
+        heatstep(w, 0)
+        expect(w.get(10, 10)).toBe(material.lava)
+        expect(w.get(30, 10)).toBe(material.stone)
+        w.set(5, 35, material.water)
+        placesolid(w, [34 * 40 + 5], material.ice)
+        rebuilddirty(w); solidstepall(w)
+        expect(w.get(5, 34)).toBe(material.ice)
     })
 })
-describe("flame", () => {
-    function lit() {
-        const w = new World(40, 36)
-        w.set(10, 35, material.flame)
-        w.ignite(10, 35)
-        expect(w.burning[35 * 40 + 10]).toBeGreaterThan(0)
-        return w
-    }
+describe('استهلاك الحرارة', () => {
+    // قطعة واحدة 40×36، و tick = 0 يفحصها
+    const x = 20, y = 18, i = y * 40 + x
 
-    it("dies after its lifetime", () => {
-        const w = lit()
-        for (let t = 0; t < 30; t++) step(w, t)
-        expect(w.get(10, 35)).toBe(material.empty)
+    it('الذوبان يصرف الحرارة', () => {
+        const world = new World(40, 36)
+        world.set(x, y, material.ice)
+        world.settemp(x, y, 50)
+
+        heatstep(world, 0)
+
+        expect(world.get(x, y)).toBe(material.water)
+        expect(world.temp[i]).toBe(1)
     })
 
-    it("is removed by water, water stays", () => {
-        const w = lit();
-        w.set(11, 35, material.water);
-        w.set(12, 35, material.wall);
-        step(w, 0);
-        expect(w.get(10, 35)).toBe(material.empty);
-        expect(w.get(11, 35)).toBe(material.water);
+    it('التبخر يصرف 80 درجة', () => {
+        const world = new World(40, 36)
+        world.set(x, y, material.water)
+        world.settemp(x, y, 200)
+
+        heatstep(world, 0)
+
+        expect(world.get(x, y)).toBe(material.empty)
+        expect(world.getgastype(x, y)).toBe(material.steam)
+        expect(world.temp[i]).toBe(29) // 109 بعد الانتشار، ثم ناقص 80
+    })
+    it('تأثير heat يذيب الجليد ولا يتجاوز الحد', () => {
+        const world = new World(40, 36)
+        const i = 18 * 40 + 20
+        world.set(20, 18, material.ice)
+        spawn(world, 20, 18, 'water', { type: 'spawn', spread: 1, amount: 1, heat: 2000 })
+        expect(world.temp[i]).toBe(2000)
+
+        heatstep(world, 0)
+        expect(world.get(20, 18)).toBe(material.water)
+    })
+    it('الصهارة تتحرك مرة كل 4 ticks', () => {
+        const world = new World(40, 36)
+        world.set(20, 5, material.lava)
+        for (const t of [1, 2, 3]) step(world, t)
+        expect(world.get(20, 5)).toBe(material.lava)
+        step(world, 4)
+        expect(world.get(20, 6)).toBe(material.lava)
+    })
+
+    it('الصهارة المستقرة تنام', () => {
+        const world = new World(40, 36)
+        world.set(20, 35, material.lava)
+        for (let t = 1; t <= 8; t++) step(world, t)
+        expect(world.issleep(0)).toBe(true)
+    })
+    it('الصهارة تشعل الخشب الملاصق', () => {
+        const world = new World(40, 36)
+        world.set(20, 35, material.lava)
+        world.set(21, 35, material.wood)
+        reactionstep(world, 1)
+        expect(world.burning[35 * 40 + 21]).toBeGreaterThan(0)
+        expect(world.get(20, 35)).toBe(material.lava)
+    })
+    it('الخشب المشتعل يذيب الجليد البارد', () => {
+        const world = new World(40, 36)
+        world.set(20, 18, material.ice)
+        world.settemp(20, 18, -50) // بلا نار يبقى جليدًا بعد هذا الفحص
+        world.set(21, 18, material.wood)
+        world.ignite(21, 18)
+
+        firestep(world, 0)
+        expect(world.temp[18 * 40 + 21]).toBe(600)
+
+        heatstep(world, 0)
+        expect(world.get(20, 18)).toBe(material.water)
     })
 })

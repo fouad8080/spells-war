@@ -1,14 +1,22 @@
 import { findReaction, starts, FIRE, type Effect, type Reactant } from "../reactions"
 import type { World } from "../world"
+import { material } from "../material"
+
 
 const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const
 const mine: Reactant[] = []
 const theirs: Reactant[] = []
 
-function apply(world: World, x: number, y: number, effects: readonly Effect[]) {
+function apply(world: World, x: number, y: number, effects: readonly Effect[], tick: number) {
+    const k = y * world.width + x
     for (const e of effects) {
         if (e.type === "extinguish") world.extinguish(x, y)
-        else world.set(x, y, e.id)
+        else if (e.type === "become") world.set(x, y, e.id)
+        else if (e.type === "ignite") world.ignite(x, y)
+        else if (roll(k, k, tick, e.chance)) {
+            world.set(x, y, material.empty)          // الغاز لا يُكتب إلا في فارغ
+            world.setgas(x, y, 200, material.steam)
+        }
     }
 }
 
@@ -28,8 +36,8 @@ function tryPair(world: World, x: number, y: number, nx: number, ny: number, tic
         const r = findReaction(a, b)
         if (!r || !roll(i, j, tick, r.chance)) continue
         const straight = r.a === a
-        apply(world, x, y, straight ? r.aOut : r.bOut)
-        apply(world, nx, ny, straight ? r.bOut : r.aOut)
+        apply(world, x, y, straight ? r.aOut : r.bOut,tick)
+        apply(world, nx, ny, straight ? r.bOut : r.aOut,tick)
         world.done[j] = 1
         return true
     }

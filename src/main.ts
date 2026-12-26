@@ -4,6 +4,13 @@ import { step } from './sim/step'
 import { Renderer } from './render/canvas'
 import { material } from './sim/material';
 import { buildgroups } from './sim/matrialstep/solidstep';
+import { pressCast } from './sim/spells/cast';
+import { spells } from './sim/spells/spell';
+import { createSpellbar } from './ui/spellbar';
+import { createJoystick } from './ui/joystick';
+import { Player } from './sim/player';
+import { createHud } from './ui/hud';
+
 
 
 const Height =180;
@@ -23,25 +30,55 @@ const world = new World(Width,Height)
 const renderer = new Renderer(world)
 
 let thistime = 0; 
-for (let y = 0; y < world.height; y++) {
-    for (let x = 0; x < world.width; x++) { 
-        if(x>100 && x<400 && y>90 && y<200){
-            world.set(x, y, material.water)
-            
-        } 
-    }
-    
-}
 
-for (let y = 10; y < 50; y++)
-    for (let x = 120; x < 300; x++) world.set(x, y, material.flame)
-world.ignite(130, 12)
+
+
 
 const dqt=document.getElementById("score")as HTMLElement
 
 
 
+for (let y = 30; y < 100; y++) {
+    for (let x = 140; x < 200; x++) {
+        world.set(x,y,material.sand)
+        world.set(x+100,y,material.ice)
+        world.set(x+100,y-20,material.stone)
 
+    }
+}
+
+for (let i = 0; i < world.cells.length; i++) {
+    const x = i % Width, y = Math.floor(i / Width)
+    if (world.cells[i] === material.lava) world.settemp(x, y, 1200)
+    if (world.cells[i] === material.ice) world.settemp(x, y, -300)
+}
+
+const currentSpell = createSpellbar(spells)
+
+// مؤقت حتى تأتي العصا: لمس العالم يلقي نحو اليسار
+const player = new Player(80, 20)
+world.players.push(player)   // بدل السطر القديم
+const updateHud = createHud(player) 
+
+createJoystick("stick", "knob", {
+    release: (dx, dy) => pressCast(world, currentSpell(), player, dx, dy, ticks),
+})
+createJoystick("move", "moveknob", {
+    move: (dx, dy) => { player.inputX = dx; player.inputY = dy },
+})
+
+// pointerup لأن المتصفح لا يسمح بملء الشاشة عند بداية اللمس
+addEventListener("pointerup", async e => {
+    if (e.pointerType !== "touch" || document.fullscreenElement) return
+    try {
+        await document.documentElement.requestFullscreen()
+        // lock غير موجودة في أنواع TypeScript، فنصفها بأنفسنا
+        const o = screen.orientation as ScreenOrientation & { lock(v: "landscape"): Promise<void> }
+        await o.lock("landscape")
+    } catch (err) {
+        console.warn(err) // متصفح لا يدعمه: تستمر اللعبة
+    }
+})
 
 let total = 0
 let frames = 0
@@ -68,7 +105,7 @@ function frame(now:number){
         }
         
         while (accumulator>secend) {
-            
+            updateHud()
             const s0 = performance.now()
             step(world, ticks++)
             stepTotal += performance.now() - s0
@@ -86,4 +123,5 @@ function frame(now:number){
     requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
-
+const rect = document.getElementById("pixel")!.getBoundingClientRect()
+dqt.textContent = `screen ${innerWidth}x${innerHeight} | game ${Math.round(rect.width)}x${Math.round(rect.height)} at ${Math.round(rect.x)},${Math.round(rect.y)}`

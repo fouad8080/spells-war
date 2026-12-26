@@ -1,6 +1,40 @@
 @import "tailwindcss";
 
+body { background: black; overflow: hidden; }
+#pixel { display: block; margin: 0 auto; } /* توسيط أفقي */
+#score { position: fixed; left: 8px; bottom: 8px; color: white; }
+#score { top: 8px; bottom: auto; }
+#stick { right: 24px; }
+
+#move { left: 24px; }
+
+#hud { position: fixed; top: 32px; left: 8px; display: grid; gap: 4px; pointer-events: none; }
+#hud div { width: 120px; height: 8px; background: #333; border-radius: 4px; overflow: hidden; }
+#hud i { display: block; height: 100%; }
+
 #pixel{
     background-color: rgb(235, 235, 235);
     image-rendering: pixelated;
+}
+#spellbar {
+    position: fixed; top: 8px; left: 50%;
+    transform: translateX(-50%); /* توسيط */
+    display: flex; gap: 8px;
+}
+#spellbar button {
+    padding: 8px 12px; border-radius: 8px;
+    border: 2px solid #555; background: #222; color: white;
+    touch-action: manipulation; /* لا تكبير بالضغط المزدوج */
+}
+#spellbar button.active { border-color: orange; }
+#stick , #move {
+    position: fixed; bottom: 24px;
+    width: 120px; height: 120px; border-radius: 50%;
+    border: 2px solid #888; background: rgb(0 0 0 / 40%);
+    display: grid; place-items: center;
+    touch-action: none; /* يمنع المتصفح من تمرير الصفحة أثناء السحب */
+}
+#knob , #moveknob {
+    width: 50px; height: 50px; border-radius: 50%;
+    background: orange; pointer-events: none;
 }

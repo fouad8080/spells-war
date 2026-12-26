@@ -7,6 +7,8 @@ export type Reactant = materialid | typeof FIRE
 export type Effect =
     | { type: "extinguish" }
     | { type: "become"; id: materialid }
+    | { type: "vapor"; chance: number }
+    | { type: "ignite" } 
 
 export type Reaction = {
     a: Reactant          // البادئ: ضع الأندر هنا
@@ -20,9 +22,15 @@ const reactions: readonly Reaction[] = [
     { a: FIRE, b: material.water, chance: 10,
         aOut: [{ type: "extinguish" }],
         bOut: [{ type: "become", id: material.empty }] },
-    { a: material.flame, b: material.water, chance: 1,
+    { a: material.flame, b: material.water, chance: 10,
         aOut: [{ type: "become", id: material.empty }],
-        bOut: [] },
+        bOut: [{ type: "vapor", chance: 3 }] },
+    { a: material.firewall, b: material.water, chance: 10,
+        aOut: [{ type: "become", id: material.empty }],
+        bOut: [{ type: "vapor", chance: 3 }] },
+    { a: material.lava, b: material.wood, chance: 1,
+        aOut: [],
+        bOut: [{ type: "ignite" }] },
 ]
 
 const table = new Array<Reaction | undefined>(N * N)

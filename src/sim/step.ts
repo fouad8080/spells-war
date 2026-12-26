@@ -9,8 +9,8 @@ import { solidstepall } from "./matrialstep/solidstep";
 import { rebuilddirty } from "./matrialstep/solidstep";
 import { firestep } from "./matrialstep/firestep";
 import { reactionstep } from "./matrialstep/reactionstep";
-
-
+import { caststep } from "./spells/cast";
+import { heatstep } from "./heat";
 
 
 
@@ -70,11 +70,13 @@ export function step(world:World,tick:number){
         }
     } 
     firestep(world, tick);
-    reactionstep(world,tick)
+    caststep(world)
+    reactionstep(world,tick);
+    heatstep(world, tick);
     rebuilddirty(world);
     solidstepall(world);                 
     gasstep(world);
     cleargaz(world,tick);
     sleepfunc(world);
-
+    for (const p of world.players) p.update(world)
 }

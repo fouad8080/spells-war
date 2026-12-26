@@ -136,19 +136,34 @@ export function solidstep(world:World,id:number){
     let wallhit = false
     let blocked = false
     const watertargets:number[] = []
+    const liquids: materialid[] = []
+    const floats = world.cells[g.cells[0]!] === material.ice
     for (const b of g.bottom) {
         const k = world.getkind(b % w, Math.floor(b / w) + 1)
         if(k === kind.walls) wallhit = true
-        else if(k === kind.liquid){
+        else if(k === kind.liquid && !floats){
             let t = b
             while(world.groupid[t - w] === id) t -= w   // أعلى خلية في عمودها
             watertargets.push(t)
+            liquids.push(world.get(b % w, Math.floor(b / w) + 1) as materialid) 
         }
         else if(k !== kind.none) blocked = true
     }
     if(wallhit){ g.anchored = true; g.state = bodystate.settled; return }
     if(blocked){ g.state = bodystate.settled; return }
     g.state = bodystate.falling
+    
+    for (const b of g.bottom) {
+        let t = b
+        while (world.groupid[t - w] === id) t -= w   // أعلى خلية في العمود
+        const below = world.temp[b + w]!
+        for (let i = b; i >= t; i -= w) {
+            world.temp[i + w] = world.temp[i]!
+            world.markheat(i + w)
+        }
+        world.temp[t] = below
+        world.markheat(t)
+    }
     const heat = g.cells.map(i => world.burning[i]!)
     // 2) نصفّر رقم المجموعة للحافة العليا أولًا، حتى لا تظنها set إزالة من الخارج
     for (const t of g.top) world.groupid[t] = 0
@@ -164,7 +179,7 @@ export function solidstep(world:World,id:number){
     const mat = world.get(g.cells[0]! % w, Math.floor(g.cells[0]! / w)) as materialid
     for (const t of g.top) world.set(t % w, Math.floor(t / w), material.empty)
     for (const b of g.bottom) world.set(b % w, Math.floor(b / w) + 1, mat)
-    for (const t of watertargets) world.set(t % w, Math.floor(t / w), material.water)
+    watertargets.forEach((t, i) => world.set(t % w, Math.floor(t / w), liquids[i]!))
 
     // 4) رقم المجموعة للحافة السفلى الجديدة بعد الكتابة (سطر التصفير القديم يُحذف من هنا)
     for (const b of g.bottom) world.groupid[b + w] = id

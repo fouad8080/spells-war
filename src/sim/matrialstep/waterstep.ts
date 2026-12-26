@@ -40,18 +40,29 @@ function flow(world: World, x: number, y: number, first: number, pressured: bool
     if (target !== x) world.move(x, y, target, y)
 }
 
+const LAVA_DELAY = 4
+
 export function liqudestep(world: World, x: number, y: number, tick: number): void {
+    let turn = tick
+    if (world.get(x, y) === material.lava) {
+        if (tick % LAVA_DELAY !== 0) {
+            world.wake(world.chunkid(x, y)) // حتى لا تنام وهي تنتظر دورها
+            return
+        }
+        turn = tick / LAVA_DELAY // وإلا كان tick زوجيًا دائمًا
+    }
+
     // 1) سقوط عمودي
     if (world.get(x, y + 1) === material.empty) {
         world.move(x, y, x, y + 1)
         return
     }
-    
+
     // 2) انزلاق قطري (قبل الأفقي)
     const right = world.get(x + 1, y + 1) === material.empty
     const left = world.get(x - 1, y + 1) === material.empty
     if (right && left) {
-        world.move(x, y, (x + tick) % 2 === 1 ? x + 1 : x - 1, y + 1)
+        world.move(x, y, (x + turn) % 2 === 1 ? x + 1 : x - 1, y + 1)
         return
     }
     if (right) {
@@ -62,10 +73,9 @@ export function liqudestep(world: World, x: number, y: number, tick: number): vo
         world.move(x, y, x - 1, y + 1)
         return
     }
-    
 
-    // 3) أفقي: الاتجاه الأول يتبدل حسب (x+tick)، وحركة واحدة على الأكثر في الخطوة
+    // 3) أفقي: حركة واحدة على الأكثر في الخطوة
     const pressured = world.get(x, y - 1) === material.water
-    const first = (x + tick) % 2 === 1 ? 1 : -1
+    const first = (x + turn) % 2 === 1 ? 1 : -1
     flow(world, x, y, first, pressured)
 }

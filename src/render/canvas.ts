@@ -1,6 +1,9 @@
 import { palette } from "./palette";
 import { World } from "../sim/world";
 import { material, type materialid } from "../sim/material";
+import { PH,PW } from "../sim/player";
+import { BEAM_FADE, type Cast } from "../sim/spells/cast";
+
 
 // هاش صحيح: (x, y) ← عدد 32 بت. الموضع نفسه يعطي الناتج نفسه دائمًا (لا عشوائية)
 function hash(x: number, y: number): number {
@@ -23,7 +26,8 @@ variation[material.stone] = 14
 variation[material.sand] = 12     // قيمة افتراضية مني
 variation[material.water] = 10     // أخف، لأن الماء يبدو أنظف بتنويع قليل
 variation[material.wood]=20
-
+variation[material.waterwall] = 10
+variation[material.lava] = 16
 
 const MAXSPARKS = 200
 const fire: [number, number, number][] = [
@@ -50,14 +54,14 @@ export class Renderer {
         this.canvas.width = world.width;
         this.canvas.height = world.height;
 
-        const widthscale=innerWidth/world.width;
-        const heightscale=innerHeight/world.height;
-
-        const scale = widthscale> heightscale ? Math.floor(heightscale) : Math.floor(widthscale)
-
-        console.log(scale)
-        this.canvas.style.width = `${world.width*scale}px`;
-        this.canvas.style.height = `${world.height*scale}px`;
+        const fit = () => {
+            // الأصغر من النسبتين، كي لا يخرج شيء من الشاشة
+            const scale = Math.min(innerWidth / world.width, innerHeight / world.height)
+            this.canvas.style.width = `${Math.floor(world.width * scale)}px`
+            this.canvas.style.height = `${Math.floor(world.height * scale)}px`
+        }
+        fit()
+        addEventListener("resize", fit) // عند تدوير الهاتف
 
         
         const ctx = this.canvas.getContext("2d");
@@ -80,8 +84,17 @@ export class Renderer {
             }
         }
     }
+    private drawPlayers() {
+        for (const p of this.world.players)
+            for (let dy = 0; dy < PH; dy++)
+                for (let dx = 0; dx < PW; dx++) {
+                    const i = ((p.y + dy) * this.world.width + p.x + dx) * 4
+                    this.imagedata.data.set([255, 0, 200, 255], i)
+                }
+    }
     
     render(tick: number) {
+        
         const w = this.world.width
         const steps = Math.min(6, tick - this.lasttick)
         this.lasttick = tick
@@ -149,6 +162,61 @@ export class Renderer {
             this.imagedata.data[p + 1] = c[1]
             this.imagedata.data[p + 2] = c[2]
         }
+        this.drawCasts()
+        this.drawPlayers()
         this.ctx.putImageData(this.imagedata, 0, 0)
+    }
+    private drawCasts() {
+        const W = this.world.width, H = this.world.height
+        for (const c of this.world.casts) {
+            const s = c.spell
+            if (s.form === "wall") continue // لم يُنفذ بعد
+            if (c.fade > 0) { this.drawBeam(c); continue } // أصاب: ارسم الخط
+            // الكثافة: الأكبر بين خلايا الاصطدام وخلايا انتهاء المدى
+            const sum = (list: { amount: number }[]) => list.reduce((t, e) => t + e.amount, 0)
+            const amount = Math.max(sum(s.on.impact), sum(s.on.expire))
+            const full = Math.max(3, Math.min(20, Math.floor(Math.sqrt(amount))))
+
+            // التقدم في الإنشاء من 0 إلى 1
+            const elapsed = s.castTime + s.startDelay - c.wait
+            const progress = s.castTime > 0 ? Math.min(1, elapsed / s.castTime) : 1
+            const size = Math.max(1, Math.round(full * progress))
+
+            const base = palette(s.element === "fire" ? material.flame : material.water)
+            const r = size >> 1
+            for (let dy = -r; dy <= r; dy++) {
+                for (let dx = -r; dx <= r; dx++) {
+                    if (dx * dx + dy * dy > r * r + r) continue // خارج الدائرة
+                    const x = c.x + dx, y = c.y + dy
+                    if (x < 0 || x >= W || y < 0 || y >= H) continue
+                    const p = (y * W + x) * 4
+                    this.imagedata.data[p] = base[0] + 60
+                    this.imagedata.data[p + 1] = base[1] + 60
+                    this.imagedata.data[p + 2] = base[2] + 60
+                }
+            }
+        }
+    }
+        // مربع صغير نصف قطره r، مع تجاهل ما خرج من العالم
+    private square(cx: number, cy: number, r: number, red: number, green: number, blue: number) {
+        const W = this.world.width, H = this.world.height
+        for (let y = cy - r; y <= cy + r; y++)
+            for (let x = cx - r; x <= cx + r; x++) {
+                if (x < 0 || x >= W || y < 0 || y >= H) continue
+                this.imagedata.data.set([red, green, blue, 255], (y * W + x) * 4)
+            }
+    }
+
+    private drawBeam(c: Cast) {
+        const [r, g, b] = palette(c.spell.element === "fire" ? material.flame : material.water)
+        const edge = Math.ceil((c.fade * 3) / BEAM_FADE) // 3 ثم 2 ثم 1
+        const n = Math.max(Math.abs(c.x - c.sx), Math.abs(c.y - c.sy))
+
+        // الحافة أولًا بلون العنصر
+        for (let k = 0; k <= n; k++)
+            this.square(c.sx + c.dx * k, c.sy + c.dy * k, edge, r, g, b)
+        // ثم القلب الساطع فوقها (المصفوفة تقصّ ما فوق 255)
+        for (let k = 0; k <= n; k++)
+            this.square(c.sx + c.dx * k, c.sy + c.dy * k, edge >> 1, r + 170, g + 170, b + 170)
     }
 }

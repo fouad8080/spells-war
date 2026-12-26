@@ -1,0 +1,32 @@
+[
+  { "name": "water ball", "element": "water", "form": "projectile",
+    "castTime": 30, "startDelay": 0, "speed": 3, "range": 120,
+    "on": { "impact": [{ "type": "spawn", "spread": 1, "amount": 400 }], "expire": [] } },
+    { "name": "fire ball", "element": "fire", "form": "projectile",
+    "castTime": 30, "startDelay": 0, "speed": 6, "range": 120,
+    "on": { "impact": [
+      { "type": "spawn", "spread": 8, "amount": 400 ,"heat": 1500 }
+    ], "expire": [] } },
+  { "name": "water beam", "element": "water", "form": "beam",
+    "castTime": 5, "startDelay": 0, "range": 300,
+    "on": { "impact": [{ "type": "spawn", "spread": 3, "amount": 200  ,"heat": -500 }], "expire": [] } },
+    { "name": "fire beam", "element": "fire", "form": "beam",
+    "castTime": 5, "startDelay": 0, "range": 300,
+    "on": { "impact": [{ "type": "spawn", "spread": 6, "amount": 200 }], "expire": [] } },
+  { "name": "fire wall", "element": "fire", "form": "wall",
+  "castTime": 20, "startDelay": 0, "width": 42, "height": 3, "distance": 20, "duration": 90,
+  "on": { "expire": [] } },
+  { "name": "water wall", "element": "water", "form": "wall",
+  "castTime": 20, "startDelay": 0, "width": 62, "height": 5, "distance": 20, "duration": 90, "amount": 400,
+  "on": { "expire": [{ "type": "spawn", "spread": 1, "amount": 1 }] } },
+  {
+    "name": "water ball", "element": "water", "form": "beam", "castTime": 200, "startDelay": 0, "range": 40,
+    "on": {
+      "impact": [{ "type": "spawn", "spread": 3, "amount": 400 }],
+      "expire": [{ "type": "spawn", "spread": 1, "amount": 100 }]
+    }
+  },
+  { "name": "heat beam", "element": "fire", "form": "beam",
+  "castTime": 5, "startDelay": 0, "range": 120,
+  "on": { "impact": [{ "type": "spawn", "spread": 6, "amount": 100, "heat": 1500 }], "expire": [] } }
+]
