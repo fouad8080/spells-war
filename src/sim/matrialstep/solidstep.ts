@@ -1,6 +1,8 @@
 import { kind, material,kindOf, type materialid } from "../material";
 import { bodystate } from "../body";
 import type { World } from "../world";
+import { playerAt ,STONE_MAX ,STONE_PER_DAMAGE} from "../player";
+
 
 // هل تلمس القطعة جدارًا أو حد العالم؟ (getkind تُرجع walls خارج العالم)
 function touchesWall(world:World,cells:number[]):boolean{
@@ -149,8 +151,8 @@ export function solidstep(world:World,id:number){
         }
         else if(k !== kind.none) blocked = true
     }
-    if(wallhit){ g.anchored = true; g.state = bodystate.settled; return }
-    if(blocked){ g.state = bodystate.settled; return }
+    if(wallhit){ g.anchored = true; g.state = bodystate.settled; g.hit = undefined; return }
+    if(blocked){ g.state = bodystate.settled; g.hit = undefined; return }
     g.state = bodystate.falling
     
     for (const b of g.bottom) {
@@ -184,12 +186,23 @@ export function solidstep(world:World,id:number){
     // 4) رقم المجموعة للحافة السفلى الجديدة بعد الكتابة (سطر التصفير القديم يُحذف من هنا)
     for (const b of g.bottom) world.groupid[b + w] = id
 
-        // 4) تحديث الفهارس حسابيًا بلا set
-        for (let k = 0; k < g.cells.length; k++) g.cells[k]! += w
-        for (let k = 0; k < g.top.length; k++) g.top[k]! += w
-        for (let k = 0; k < g.bottom.length; k++) g.bottom[k]! += w
-        for (let k = 0; k < g.cells.length; k++) world.burning[g.cells[k]!] = heat[k]!
+            // 4) تحديث الفهارس حسابيًا بلا set
+    for (let k = 0; k < g.cells.length; k++) g.cells[k]! += w
+    for (let k = 0; k < g.top.length; k++) g.top[k]! += w
+    for (let k = 0; k < g.bottom.length; k++) g.bottom[k]! += w
+    for (let k = 0; k < g.cells.length; k++) world.burning[g.cells[k]!] = heat[k]!
+
+    // 5) الحجر الساقط يضر كل لاعب مرة
+    if (mat !== material.stone) return
+    for (const b of g.bottom) {
+        const p = playerAt(world, b % w, Math.floor(b / w))
+        if (!p) continue
+        g.hit ??= new Set()
+        if (g.hit.has(p)) continue
+        g.hit.add(p)
+        p.damage(Math.min(STONE_MAX, Math.floor(g.cells.length / STONE_PER_DAMAGE)))
     }
+}
 
 // يعالج كل المجموعات غير المُرسَّاة، الأسفل أولًا (ترتيب حتمي)
 export function solidstepall(world:World){

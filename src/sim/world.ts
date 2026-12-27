@@ -28,8 +28,14 @@ export class World {
     readonly done: Uint8Array;
     readonly temp: Int16Array;
     readonly hot: Uint8Array;
+    readonly charge: Uint8Array;
+    chargeleft = 0
+    chargeheat = 0
     casts: Cast[] = [];
     players: Player[] = []
+    restartIn = 0 // 0 = الجولة جارية
+    winner: Player | null = null
+    scene: (w: World) => void = () => {}
 
     constructor(width:number,height:number) {
         this.width = width;
@@ -43,6 +49,7 @@ export class World {
         this.groupid = new Uint16Array(width*height);
         this.done = new Uint8Array(width*height);
         this.temp = new Int16Array(width*height).fill(20);
+        this.charge = new Uint8Array(width*height);
         this.groups = [undefined];
         this.chunkheight = 36;
         this.chunkwidth = 40;
@@ -52,6 +59,21 @@ export class World {
         if( width % this.chunkwidth !== 0 || height % this.chunkheight  !== 0) console.error("the dimantion of world is not dividable") ;
         
         this.idle = new Uint8Array(Math.floor((width/this.chunkwidth)*(height/this.chunkheight)));
+    }
+
+   
+
+    reset() {
+        for (const a of [this.cells, this.moved, this.burning, this.firstgascells, this.secendgascells,
+            this.gastype, this.groupid, this.done, this.charge, this.idle, this.hot]) a.fill(0)
+        this.temp.fill(AMBIENT)
+        this.groups.length = 1
+        this.freeids.length = 0
+        this.chargeleft = this.chargeheat = this.restartIn = 0
+        this.casts = []
+        this.winner = null
+        this.scene(this)
+        for (const p of this.players) p.reset()
     }
 
     isBounds(x:number,y:number):boolean{
@@ -101,10 +123,18 @@ export class World {
             }
         }
 
-        
+        // جدار يزول: نعيد فحص المجموعات الملاصقة له
+        if (kindOf[this.cells[i] as materialid] === kind.walls && kindOf[id] !== kind.walls) {
+            for (const n of [this.getgroup(x, y - 1), this.getgroup(x, y + 1),
+                             this.getgroup(x - 1, y), this.getgroup(x + 1, y)]) {
+                const g = this.groups[n]   // 0 = لا مجموعة، وتعطي undefined
+                if (g) g.dirty = true
+            }
+        }
         this.cells[i] = id;
         this.moved[i] = 0;
         this.burning[i] = 0;
+        this.charge[i] = 0;
     }
     setgas(x: number, y: number, amount: number,type: number) {
         if (!this.isBounds(x, y)) return;
@@ -134,12 +164,15 @@ export class World {
         if (info.burnTime === 0 || this.burning[i] !== 0) return;
         this.burning[i] = info.burnTime;
     }
-    move(x:number,y:number,ch_x:number,ch_y:number){
-        const burn = this.burning[y*this.width + x]!     // 1. احفظ العدّاد
-        this.set(ch_x,ch_y,this.get(x,y))                // 2. انقل المادة (تصفّر عدّاد الجديد)
-        this.burning[ch_y*this.width + ch_x] = burn      // 3. أعد العدّاد
-        this.moved[ch_y*this.width + ch_x] = 1
-        this.set(x,y,material.empty)                     // 4. امسح القديم
+        move(x:number,y:number,ch_x:number,ch_y:number){
+        const from = y*this.width + x, to = ch_y*this.width + ch_x
+        const burn = this.burning[from]!
+        const charge = this.charge[from]!              // الشحنة تسيل مع الماء
+        this.set(ch_x,ch_y,this.get(x,y))
+        this.burning[to] = burn
+        this.charge[to] = charge
+        this.moved[to] = 1
+        this.set(x,y,material.empty)
         this.swaptemp(x, y, ch_x, ch_y)
     }
 

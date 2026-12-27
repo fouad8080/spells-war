@@ -2,7 +2,7 @@ import { MAX_MANA } from "../player"
 
 import raw from "./spells.json"
 
-const ELEMENTS = ["water", "fire"] as const
+const ELEMENTS = ["water", "fire", "earth", "lightning"] as const
 export type Element = (typeof ELEMENTS)[number]
 export type Pattern = "circle" | "spray"
 export type SpellEffect = { type: "spawn"; spread: number; amount: number; element?: Element; heat?: number }
@@ -62,14 +62,17 @@ function readSpell(data: unknown): Spell {
         startDelay: int(o.startDelay, 0, `${name}.startDelay`),
     }
     const form = oneOf(o.form, ["projectile", "beam", "wall"], `${name}.form`)
+        if (base.element === "lightning" && form !== "beam") fail(`${name}.form must be beam for lightning`)
     if (form === "wall") {
         const on = { expire: effects(obj(o.on, `${name}.on`).expire, `${name}.expire`) }
+        const permanent = base.element === "earth" // دائم: بلا مدة ولا expire
+        if (permanent && on.expire.length > 0) fail(`${name}.expire must be empty for earth`)
         return {
             ...base, form, on,
             width: limited(o.width, 1, 80, `${name}.width`),
             height: limited(o.height, 1, 6, `${name}.height`),
             distance: limited(o.distance, 5, 100, `${name}.distance`),
-            duration: limited(o.duration, 10, 300, `${name}.duration`),
+            duration: permanent ? 0 : limited(o.duration, 10, 300, `${name}.duration`),
         }
     }
     const e = obj(o.on, `${name}.on`)
@@ -91,7 +94,9 @@ export function spellCost(s: Spell): number {
     let cost: number
     let list: SpellEffect[]
     if (s.form === "wall") {
-        cost = 6 + Math.ceil(s.width * s.height / 50) + Math.ceil(s.duration / 30)
+        cost = s.element === "earth"
+            ? 6 + Math.ceil(s.width * s.height / 20)
+            : 6 + Math.ceil(s.width * s.height / 50) + Math.ceil(s.duration / 30)
         list = s.on.expire
     } else {
         cost = (s.form === "beam" ? 5 : 2) + Math.ceil(s.range / 40)

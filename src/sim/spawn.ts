@@ -2,8 +2,8 @@ import { material,type materialid } from "./material"
 import { materialinfo } from "./materialinfo";
 import { MIN_HEAT, MAX_HEAT, type Element, type SpellEffect  } from "./spells/spell"
 import type { World } from "./world"
-
-// كل الإزاحات داخل نصف قطر 40، مرتبة من المركز إلى الخارج
+import { placesolid } from "./matrialstep/solidstep"
+import { electrify } from "./spells/bolt"
 
 
 
@@ -25,6 +25,8 @@ function hash(x: number, y: number): number {
 const elementMaterial: Record<Element, materialid> = {
     water: material.water,
     fire: material.flame,
+    earth: material.stone,
+    lightning: material.empty,
 }
 
 export function place(world: World, x: number, y: number, element: Element): boolean {
@@ -47,17 +49,28 @@ function applyheat(world: World, cx: number, cy: number, amount: number, heat: n
     }
 }
 
+// يسري في الموصلات المتصلة، ويعيد الخلايا المكهربة
+
+
 // عنصر التأثير إن وُجد، وإلا عنصر التعويذة
 
 export function spawn(world: World, cx: number, cy: number, element: Element, effect: SpellEffect) {
     let left = effect.amount
+    const el = effect.element ?? element
+    if (el === "lightning") { electrify(world, [{ x: cx, y: cy }], effect.amount, effect.heat ?? 0); return [] }
     if (effect.heat) applyheat(world, cx, cy, effect.amount, effect.heat)
+    const stones: number[] = [] // يوضع الحجر دفعة واحدة في النهاية
 
     for (const [dx, dy] of offsets) {
-        if (left === 0) return
+        if (left === 0) break // break لا return، حتى نصل إلى placesolid
         const x = cx + dx, y = cy + dy
         if (hash(x, y) % effect.spread !== 0) continue // 1 = دائرة ممتلئة
-        const el = effect.element ?? element
+        if (el === "earth") {
+            if (world.get(x, y) !== material.empty) continue
+            stones.push(y * world.width + x)
+            left--
+            continue
+        }
         if (el === "fire" && world.get(x, y) === material.water) {
             // معكوس عمدًا حتى لا يرتبط بفلتر spread
             if (hash(y + 101, x) % 3 === 0) {
@@ -70,4 +83,6 @@ export function spawn(world: World, cx: number, cy: number, element: Element, ef
         if (!place(world, x, y, el)) continue
         left--
     }
+    if (stones.length > 0) placesolid(world, stones, material.stone)
+    return []
 }

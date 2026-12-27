@@ -1,3 +1,6 @@
+import type { Player } from "./player"
+
+
 // حالة المجموعة الصلبة: تسقط أو مستقرة
 export const bodystate = {
     falling: 0,
@@ -17,4 +20,5 @@ export type Body = {
     top: number[]
     bottom: number[]
     dirty:boolean
+    hit?: Set<Player>   // من أصابتهم في هذا السقوط
 }

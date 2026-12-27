@@ -21,7 +21,7 @@ export const materialinfo: Record<materialid, MaterialInfo> = {
     [material.wood]: { ...inert, burnTime: 180, spreadChance: 20 },
     [material.steam]: inert,
     [material.flame]: { ...inert, burnTime: 100, spreadChance:1,burnResult: material.empty, startsBurning: true },
-    [material.waterwall]: inert,
+     [material.waterwall]: { ...inert, conductive: true },
     [material.firewall]: { ...inert, burnTime: 255, spreadChance:1,burnResult: material.empty, startsBurning: true },
     [material.ice]: { ...inert, heatSlow: 8 },
     [material.lava]: { ...inert, heatSlow: 8 },

@@ -11,7 +11,7 @@ import { firestep } from "./matrialstep/firestep";
 import { reactionstep } from "./matrialstep/reactionstep";
 import { caststep } from "./spells/cast";
 import { heatstep } from "./heat";
-
+import { chargestep } from "./spells/bolt";
 
 
 
@@ -22,6 +22,19 @@ function sleepfunc(world:World){
     }
 }
 
+export const RESTART_DELAY = 120
+
+function roundstep(world: World) {
+    if (world.restartIn > 0) {
+        if (--world.restartIn === 0) world.reset()
+        return
+    }
+    if (world.players.every(p => p.hp > 0)) return
+    const alive = world.players.filter(p => p.hp > 0)
+    for (const p of alive) p.shield = true
+    world.winner = alive.length === 1 ? alive[0]! : null
+    world.restartIn = RESTART_DELAY
+}
 
 export function step(world:World,tick:number){
     let chunkid=(x:number,y:number)=>{return y*world.chunksPerRow+ x}
@@ -70,8 +83,9 @@ export function step(world:World,tick:number){
         }
     } 
     firestep(world, tick);
-    caststep(world)
+    caststep(world,tick)
     reactionstep(world,tick);
+    chargestep(world);
     heatstep(world, tick);
     rebuilddirty(world);
     solidstepall(world);                 
@@ -79,4 +93,5 @@ export function step(world:World,tick:number){
     cleargaz(world,tick);
     sleepfunc(world);
     for (const p of world.players) p.update(world)
+    roundstep(world)
 }

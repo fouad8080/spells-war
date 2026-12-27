@@ -2,7 +2,9 @@ import { palette } from "./palette";
 import { World } from "../sim/world";
 import { material, type materialid } from "../sim/material";
 import { PH,PW } from "../sim/player";
-import { BEAM_FADE, type Cast } from "../sim/spells/cast";
+import { BEAM_FADE, BOLT_FADE, type Cast } from "../sim/spells/cast";
+import { type Element } from "../sim/spells/spell";
+
 
 
 // هاش صحيح: (x, y) ← عدد 32 بت. الموضع نفسه يعطي الناتج نفسه دائمًا (لا عشوائية)
@@ -29,11 +31,16 @@ variation[material.wood]=20
 variation[material.waterwall] = 10
 variation[material.lava] = 16
 
-const MAXSPARKS = 200
+const MAXSPARKS = 300
+// أنواع الشرارة
+const FIRE_SPARK = 0, ZAP_SPARK = 1, DROP_SPARK = 2
+
 const fire: [number, number, number][] = [
     [255, 220, 80], [255, 150, 30], [235, 90, 20], [180, 45, 15],
 ]
-
+const elementColor: Record<Element, [number, number, number]> = {
+    water: [40, 90, 220], fire: [255, 150, 30], earth: [122, 122, 130], lightning: [235, 70, 150],
+}
 export class Renderer {
     private readonly canvas : HTMLCanvasElement
     private readonly ctx : CanvasRenderingContext2D 
@@ -43,6 +50,11 @@ export class Renderer {
     private readonly sx = new Float32Array(MAXSPARKS)
     private readonly sy = new Float32Array(MAXSPARKS)
     private readonly life = new Uint8Array(MAXSPARKS)
+    private readonly vx = new Float32Array(MAXSPARKS)
+    private readonly vy = new Float32Array(MAXSPARKS)
+    private readonly type = new Uint8Array(MAXSPARKS)
+    private readonly watercasts = new Set<Cast>()   // لنعرف متى اصطدمت
+    private readonly splashed = new WeakSet<Cast>() // حتى لا يتكرر رذاذ الشعاع
     private nextspark = 0
     private lasttick = 0
 
@@ -84,94 +96,131 @@ export class Renderer {
             }
         }
     }
-    private drawPlayers() {
-        for (const p of this.world.players)
+    private drawPlayers(tick: number) {
+        for (const p of this.world.players) {
+            const flash = p.shock > 0 && (tick & 4) !== 0
+            const color = flash ? [255, 225, 240, 255] : [255, 0, 200, 255]
             for (let dy = 0; dy < PH; dy++)
                 for (let dx = 0; dx < PW; dx++) {
                     const i = ((p.y + dy) * this.world.width + p.x + dx) * 4
-                    this.imagedata.data.set([255, 0, 200, 255], i)
+                    this.imagedata.data.set(color, i)
                 }
+        }
     }
-    
+    private spark(x: number, y: number, type: number) {
+        const k = this.nextspark
+        this.nextspark = (k + 1) % MAXSPARKS
+        this.sx[k] = x; this.sy[k] = y; this.type[k] = type
+        const rx = Math.random() - 0.5
+        if (type === ZAP_SPARK) {          // سريعة وقصيرة في كل اتجاه
+            this.vx[k] = rx * 3; this.vy[k] = (Math.random() - 0.5) * 3
+            this.life[k] = 4 + Math.floor(Math.random() * 7)
+        } else if (type === DROP_SPARK) {  // قطرة تقفز ثم تسقط
+            this.vx[k] = rx * 1.6; this.vy[k] = -(0.5 + Math.random() * 1.2)
+            this.life[k] = 15 + Math.floor(Math.random() * 15)
+        } else {                           // نار تصعد
+            this.vx[k] = 0; this.vy[k] = -0.4
+            this.life[k] = 20 + Math.floor(Math.random() * 25)
+        }
+    }
+
+    private splashes() {
+        const alive = new Set(this.world.casts)
+        const burst = (c: Cast) => { for (let n = 0; n < 25; n++) this.spark(c.x, c.y, DROP_SPARK) }
+        for (const c of alive) {
+            if (c.spell.element !== "water" || c.spell.form === "wall") continue
+            if (c.spell.form === "projectile") this.watercasts.add(c)
+            else if (c.fade > 0 && !this.splashed.has(c)) { this.splashed.add(c); burst(c) }
+        }
+        for (const c of this.watercasts) {
+            if (alive.has(c)) continue
+            if (c.wait === 0) burst(c) // الملغاة أثناء الإنشاء لا ترش
+            this.watercasts.delete(c)
+        }
+    }
     render(tick: number) {
-        
         const w = this.world.width
         const steps = Math.min(6, tick - this.lasttick)
         this.lasttick = tick
+        
         const gas = this.world.firstgascells
+
         for (let i = 0; i < this.world.cells.length; i++) {
             const p = i * 4
             const id = this.world.cells[i] as materialid
             const c = palette(id)
             let r = c[0], g = c[1], b = c[2]
 
-            // تنويع اللون: يُطبَّق على المواد التي مداها أكبر من صفر فقط
             const amp = variation[id] as number
             if (amp > 0) {
-                const s = (this.shade[i]! * amp) >> 7     // نحو ±amp
-                r += s
-                g += s
-                b += s
+                const s = (this.shade[i]! * amp) >> 7
+                r += s; g += s; b += s
             }
+            const open = steps > 0 && i >= w && this.world.cells[i - w] === material.empty
 
-            
-            
             if (this.world.burning[i] !== 0) {
                 const f = fire[hash(i, tick >> 2) & 3]!
                 r = f[0]; g = f[1]; b = f[2]
-
-                if (steps > 0 && i >= w && this.world.cells[i - w] === material.empty && Math.random() < 0.02) {
-                    const k = this.nextspark
-                    this.nextspark = (k + 1) % MAXSPARKS
-                    this.sx[k] = i % w
-                    this.sy[k] = Math.floor(i / w) - 1
-                    this.life[k] = 20 + Math.floor(Math.random() * 25)
-                }
+                if (open && Math.random() < 0.02) this.spark(i % w, Math.floor(i / w) - 1, FIRE_SPARK)
             }
-            const a = gas[i] as number          // كمية الغاز 0..255
-            
+            if (this.world.charge[i] !== 0) { // ماء مكهرب: وميض وشرارات
+                const h = hash(i, tick >> 2) & 15
+                if (h === 0) { r = 255; g = 225; b = 240 }
+                else if (h < 4) { r = 235; g = 70; b = 150 }
+                if (open && Math.random() < 0.03) this.spark(i % w, Math.floor(i / w) - 1, ZAP_SPARK)
+            }
+            const a = gas[i] as number
             if (a > 0) {
                 const gascolor = palette(this.world.gastype[i] as materialid)
-                // مزج: لون + (لون الغاز - لون) * كمية/256 (إزاحة بدل القسمة)
-                r += ((gascolor[0]  - r) * a) >> 8
+                r += ((gascolor[0] - r) * a) >> 8
                 g += ((gascolor[1] - g) * a) >> 8
                 b += ((gascolor[2] - b) * a) >> 8
             }
-
-            
-
             this.imagedata.data[p] = r
             this.imagedata.data[p + 1] = g
             this.imagedata.data[p + 2] = b
             this.imagedata.data[p + 3] = 255
         }
+        this.drawPlayers(tick)
+        this.splashes()
+        for (const p of this.world.players) // شرارات المكهرب
+            if (p.shock > 0 && steps > 0 && Math.random() < 0.6)
+                this.spark(p.x + Math.floor(Math.random() * PW),
+                    p.y + Math.floor(Math.random() * PH), ZAP_SPARK)
         for (let k = 0; k < MAXSPARKS; k++) {
+            const type = this.type[k]!
             for (let s = 0; s < steps && this.life[k]! > 0; s++) {
                 this.life[k]!--
-                this.sy[k]! -= 0.4
-                this.sx[k]! += (Math.random() - 0.5) * 0.8
+                if (type === DROP_SPARK) this.vy[k]! += 0.12 // جاذبية
+                const shake = type === ZAP_SPARK ? 2 : type === FIRE_SPARK ? 0.8 : 0
+                this.sx[k]! += this.vx[k]! + (Math.random() - 0.5) * shake
+                this.sy[k]! += this.vy[k]!
             }
             const left = this.life[k]!
             if (left === 0) continue
-            const x = Math.round(this.sx[k]!)
-            const y = Math.round(this.sy[k]!)
+            const x = Math.round(this.sx[k]!), y = Math.round(this.sy[k]!)
             if (this.world.get(x, y) !== material.empty) continue
-            const c = fire[left > 28 ? 0 : left > 14 ? 1 : 3]!
-            const p = (y * w + x) * 4
-            this.imagedata.data[p] = c[0]
-            this.imagedata.data[p + 1] = c[1]
-            this.imagedata.data[p + 2] = c[2]
+            const c: [number, number, number] =
+                type === ZAP_SPARK ? (left & 1 ? [255, 225, 240] : [235, 70, 150])
+                : type === DROP_SPARK ? [150, 210, 255]
+                : fire[left > 28 ? 0 : left > 14 ? 1 : 3]!
+            this.square(x, y, 0, c[0], c[1], c[2])
         }
         this.drawCasts()
-        this.drawPlayers()
+        
         this.ctx.putImageData(this.imagedata, 0, 0)
     }
     private drawCasts() {
+        
         const W = this.world.width, H = this.world.height
         for (const c of this.world.casts) {
             const s = c.spell
             if (s.form === "wall") continue // لم يُنفذ بعد
-            if (c.fade > 0) { this.drawBeam(c); continue } // أصاب: ارسم الخط
+                if (c.fade > 0) {
+                    if (c.paths) this.drawBolt(c)
+                    else this.drawBeam(c)
+                    continue
+                }
             // الكثافة: الأكبر بين خلايا الاصطدام وخلايا انتهاء المدى
             const sum = (list: { amount: number }[]) => list.reduce((t, e) => t + e.amount, 0)
             const amount = Math.max(sum(s.on.impact), sum(s.on.expire))
@@ -182,7 +231,7 @@ export class Renderer {
             const progress = s.castTime > 0 ? Math.min(1, elapsed / s.castTime) : 1
             const size = Math.max(1, Math.round(full * progress))
 
-            const base = palette(s.element === "fire" ? material.flame : material.water)
+            const base = elementColor[s.element]
             const r = size >> 1
             for (let dy = -r; dy <= r; dy++) {
                 for (let dx = -r; dx <= r; dx++) {
@@ -197,6 +246,19 @@ export class Renderer {
             }
         }
     }
+
+    private drawBolt(c: Cast) {
+        if (c.fade < 10 && c.fade & 2) return // يرمش قبل الاختفاء
+        const w = this.world.width
+        const thick = c.fade > BOLT_FADE / 2 ? 1 : 0
+        c.paths!.forEach((cells, n) => {
+            for (const i of cells)
+                this.square(i % w, Math.floor(i / w), n === 0 ? thick : 0, 235, 70, 150)
+        })
+        for (const i of c.paths![0]!) // قلب أبيض للخط الرئيسي
+            this.square(i % w, Math.floor(i / w), 0, 255, 225, 240)
+    }
+
         // مربع صغير نصف قطره r، مع تجاهل ما خرج من العالم
     private square(cx: number, cy: number, r: number, red: number, green: number, blue: number) {
         const W = this.world.width, H = this.world.height
@@ -208,7 +270,7 @@ export class Renderer {
     }
 
     private drawBeam(c: Cast) {
-        const [r, g, b] = palette(c.spell.element === "fire" ? material.flame : material.water)
+        const [r, g, b] = elementColor[c.spell.element]
         const edge = Math.ceil((c.fade * 3) / BEAM_FADE) // 3 ثم 2 ثم 1
         const n = Math.max(Math.abs(c.x - c.sx), Math.abs(c.y - c.sy))
 

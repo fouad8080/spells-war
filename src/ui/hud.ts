@@ -1,7 +1,7 @@
-import { MAX_FUEL, MAX_MANA, type Player } from "../sim/player"
-
+import { MAX_FUEL, MAX_MANA,MAX_HP, type Player } from "../sim/player"
+import { World } from "../sim/world"
 // ترجع دالة تحدّث الشريطين، وتُستدعى كل إطار
-export function createHud(player: Player): () => void {
+export function createHud(world: World, player: Player, enemy: Player): () => void {
     const hud = document.createElement("div")
     hud.id = "hud"
     document.body.appendChild(hud)
@@ -21,7 +21,18 @@ export function createHud(player: Player): () => void {
         }
     }
 
+    const hp = bar("#e5484d", MAX_HP, () => player.hp)
     const mana = bar("#3d9bff", MAX_MANA, () => player.mana)
     const fuel = bar("orange", MAX_FUEL, () => player.fuel)
-    return () => { mana(); fuel() }
+    const enemyHp = bar("#a855f7", MAX_HP, () => enemy.hp)
+        const msg = document.createElement("div")
+    msg.style.cssText = "position:fixed;top:35%;left:0;right:0;text-align:center;font:bold 32px sans-serif;color:white;text-shadow:0 0 4px black;pointer-events:none;z-index:20"
+    document.body.appendChild(msg)
+    return () => {
+        hp(); mana(); fuel(); enemyHp()
+        const text = world.restartIn === 0 ? ""
+            : world.winner === player ? "فزت!" : world.winner === enemy ? "خسرت" : "تعادل"
+        if (msg.textContent !== text) msg.textContent = text
+    }
+
 }

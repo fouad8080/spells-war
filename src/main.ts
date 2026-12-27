@@ -28,7 +28,22 @@ let ticks =0;
 const world = new World(Width,Height)
 
 const renderer = new Renderer(world)
-
+world.scene = w => {
+    for (let y = 30; y < 100; y++)
+        for (let x = 140; x < 200; x++) {
+            w.set(x, y, material.sand)
+            w.set(x + 100, y, material.ice)
+            w.set(x + 100, y - 20, material.wood)
+        }
+    for (let i = 0; i < w.cells.length; i++) {
+        const x = i % Width, y = Math.floor(i / Width)
+        if (w.cells[i] === material.lava) w.settemp(x, y, 1200)
+        if (w.cells[i] === material.ice) w.settemp(x, y, -300)
+    }
+    buildgroups(w)
+    w.set(105, 5, material.empty)
+}
+world.reset()
 let thistime = 0; 
 
 
@@ -38,27 +53,17 @@ const dqt=document.getElementById("score")as HTMLElement
 
 
 
-for (let y = 30; y < 100; y++) {
-    for (let x = 140; x < 200; x++) {
-        world.set(x,y,material.sand)
-        world.set(x+100,y,material.ice)
-        world.set(x+100,y-20,material.stone)
 
-    }
-}
-
-for (let i = 0; i < world.cells.length; i++) {
-    const x = i % Width, y = Math.floor(i / Width)
-    if (world.cells[i] === material.lava) world.settemp(x, y, 1200)
-    if (world.cells[i] === material.ice) world.settemp(x, y, -300)
-}
 
 const currentSpell = createSpellbar(spells)
 
 // مؤقت حتى تأتي العصا: لمس العالم يلقي نحو اليسار
 const player = new Player(80, 20)
 world.players.push(player)   // بدل السطر القديم
-const updateHud = createHud(player) 
+const dummy = new Player(40, 20)
+world.players.push(dummy)
+const updateHud = createHud(world,player, dummy)
+
 
 createJoystick("stick", "knob", {
     release: (dx, dy) => pressCast(world, currentSpell(), player, dx, dy, ticks),
@@ -88,7 +93,8 @@ let stepCount = 0
 let stepAvg = 0
 
 buildgroups(world) 
-world.set(105, 5, material.empty)
+
+
 function frame(now:number){
     if(thistime >= 1){
         accumulator +=Math.min(limitmove,now - thistime) ;
