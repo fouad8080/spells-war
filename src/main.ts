@@ -29,19 +29,14 @@ const world = new World(Width,Height)
 
 const renderer = new Renderer(world)
 world.scene = w => {
-    for (let y = 30; y < 100; y++)
-        for (let x = 140; x < 200; x++) {
-            w.set(x, y, material.sand)
-            w.set(x + 100, y, material.ice)
-            w.set(x + 100, y - 20, material.wood)
-        }
+    
     for (let i = 0; i < w.cells.length; i++) {
         const x = i % Width, y = Math.floor(i / Width)
         if (w.cells[i] === material.lava) w.settemp(x, y, 1200)
         if (w.cells[i] === material.ice) w.settemp(x, y, -300)
     }
     buildgroups(w)
-    w.set(105, 5, material.empty)
+    
 }
 world.reset()
 let thistime = 0; 

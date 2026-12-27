@@ -32,6 +32,18 @@ variation[material.waterwall] = 10
 variation[material.lava] = 16
 
 const MAXSPARKS = 300
+const VIEW_W = 213, VIEW_H = 120   // حجم النافذة بالخلايا
+const CAMERA_LAG = 0.08            // نسبة الاقتراب في كل tick
+const DEAD_W = 20, DEAD_H = 12     // منطقة الوسط
+
+// محور واحد: يقترب من الهدف إن تجاوز منطقة الوسط، ولا يخرج عن العالم
+function follow(cam: number, target: number, half: number, max: number): number {
+    const d = target - cam
+    const over = Math.abs(d) - half
+    if (over > 0) cam += Math.sign(d) * over * CAMERA_LAG
+    return Math.max(0, Math.min(max, cam))
+}
+
 // أنواع الشرارة
 const FIRE_SPARK = 0, ZAP_SPARK = 1, DROP_SPARK = 2
 
@@ -57,20 +69,22 @@ export class Renderer {
     private readonly splashed = new WeakSet<Cast>() // حتى لا يتكرر رذاذ الشعاع
     private nextspark = 0
     private lasttick = 0
-
+    private camx = 0
+    private camy = 0
+    private ox = 0   // الكاميرا مقرّبة لعدد صحيح
+    private oy = 0
 
     constructor(world:World){
         this.world = world
         this.canvas = document.getElementById("pixel") as HTMLCanvasElement;
 
-        this.canvas.width = world.width;
-        this.canvas.height = world.height;
+        this.canvas.width = VIEW_W;
+        this.canvas.height = VIEW_H;
 
         const fit = () => {
-            // الأصغر من النسبتين، كي لا يخرج شيء من الشاشة
-            const scale = Math.min(innerWidth / world.width, innerHeight / world.height)
-            this.canvas.style.width = `${Math.floor(world.width * scale)}px`
-            this.canvas.style.height = `${Math.floor(world.height * scale)}px`
+            const scale = Math.min(innerWidth / VIEW_W, innerHeight / VIEW_H)
+            this.canvas.style.width = `${Math.floor(VIEW_W * scale)}px`
+            this.canvas.style.height = `${Math.floor(VIEW_H * scale)}px`
         }
         fit()
         addEventListener("resize", fit) // عند تدوير الهاتف
@@ -83,7 +97,7 @@ export class Renderer {
         }
         
         this.ctx = ctx
-        this.imagedata = this.ctx.createImageData(world.width,world.height)
+        this.imagedata = this.ctx.createImageData(VIEW_W, VIEW_H)
         ctx.imageSmoothingEnabled = false
 
         // نبني الظلال: ثلث ناعم + ثلثان خشن (بقع 4×4)
@@ -99,14 +113,38 @@ export class Renderer {
     private drawPlayers(tick: number) {
         for (const p of this.world.players) {
             const flash = p.shock > 0 && (tick & 4) !== 0
-            const color = flash ? [255, 225, 240, 255] : [255, 0, 200, 255]
+            const g = flash ? 225 : 0
+            const b = flash ? 240 : 200
             for (let dy = 0; dy < PH; dy++)
-                for (let dx = 0; dx < PW; dx++) {
-                    const i = ((p.y + dy) * this.world.width + p.x + dx) * 4
-                    this.imagedata.data.set(color, i)
-                }
+                for (let dx = 0; dx < PW; dx++)
+                    this.put(p.x + dx, p.y + dy, 255, g, b)
         }
     }
+
+    private updateCamera(steps: number) {
+        const p = this.world.players[0]
+        if (!p) return
+        const tx = p.x + PW / 2 - VIEW_W / 2
+        const ty = p.y + PH / 2 - VIEW_H / 2
+        for (let s = 0; s < steps; s++) {
+            this.camx = follow(this.camx, tx, DEAD_W / 2, this.world.width - VIEW_W)
+            this.camy = follow(this.camy, ty, DEAD_H / 2, this.world.height - VIEW_H)
+        }
+        this.ox = Math.round(this.camx)
+        this.oy = Math.round(this.camy)
+    }
+
+    // بكسل بإحداثيات العالم، ويُهمل إن كان خارج النافذة
+    private put(x: number, y: number, r: number, g: number, b: number) {
+        const vx = x - this.ox, vy = y - this.oy
+        if (vx < 0 || vx >= VIEW_W || vy < 0 || vy >= VIEW_H) return
+        const p = (vy * VIEW_W + vx) * 4
+        this.imagedata.data[p] = r
+        this.imagedata.data[p + 1] = g
+        this.imagedata.data[p + 2] = b
+        this.imagedata.data[p + 3] = 255
+    }
+
     private spark(x: number, y: number, type: number) {
         const k = this.nextspark
         this.nextspark = (k + 1) % MAXSPARKS
@@ -142,44 +180,49 @@ export class Renderer {
         const w = this.world.width
         const steps = Math.min(6, tick - this.lasttick)
         this.lasttick = tick
-        
+        this.updateCamera(steps)
         const gas = this.world.firstgascells
 
-        for (let i = 0; i < this.world.cells.length; i++) {
-            const p = i * 4
-            const id = this.world.cells[i] as materialid
-            const c = palette(id)
-            let r = c[0], g = c[1], b = c[2]
+        for (let vy = 0; vy < VIEW_H; vy++) {
+            const y = vy + this.oy
+            for (let vx = 0; vx < VIEW_W; vx++) {
+                const x = vx + this.ox
+                const i = y * w + x              // موضع الخلية في العالم
+                const p = (vy * VIEW_W + vx) * 4 // موضع البكسل في النافذة
+                const id = this.world.cells[i] as materialid
+                const c = palette(id)
+                let r = c[0], g = c[1], b = c[2]
 
-            const amp = variation[id] as number
-            if (amp > 0) {
-                const s = (this.shade[i]! * amp) >> 7
-                r += s; g += s; b += s
-            }
-            const open = steps > 0 && i >= w && this.world.cells[i - w] === material.empty
+                const amp = variation[id] as number
+                if (amp > 0) {
+                    const s = (this.shade[i]! * amp) >> 7
+                    r += s; g += s; b += s
+                }
+                const open = steps > 0 && i >= w && this.world.cells[i - w] === material.empty
 
-            if (this.world.burning[i] !== 0) {
-                const f = fire[hash(i, tick >> 2) & 3]!
-                r = f[0]; g = f[1]; b = f[2]
-                if (open && Math.random() < 0.02) this.spark(i % w, Math.floor(i / w) - 1, FIRE_SPARK)
+                if (this.world.burning[i] !== 0) {
+                    const f = fire[hash(i, tick >> 2) & 3]!
+                    r = f[0]; g = f[1]; b = f[2]
+                    if (open && Math.random() < 0.02) this.spark(x, y - 1, FIRE_SPARK)
+                }
+                if (this.world.charge[i] !== 0) { // ماء مكهرب
+                    const h = hash(i, tick >> 2) & 15
+                    if (h === 0) { r = 255; g = 225; b = 240 }
+                    else if (h < 4) { r = 235; g = 70; b = 150 }
+                    if (open && Math.random() < 0.03) this.spark(x, y - 1, ZAP_SPARK)
+                }
+                const a = gas[i] as number
+                if (a > 0) {
+                    const gascolor = palette(this.world.gastype[i] as materialid)
+                    r += ((gascolor[0] - r) * a) >> 8
+                    g += ((gascolor[1] - g) * a) >> 8
+                    b += ((gascolor[2] - b) * a) >> 8
+                }
+                this.imagedata.data[p] = r
+                this.imagedata.data[p + 1] = g
+                this.imagedata.data[p + 2] = b
+                this.imagedata.data[p + 3] = 255
             }
-            if (this.world.charge[i] !== 0) { // ماء مكهرب: وميض وشرارات
-                const h = hash(i, tick >> 2) & 15
-                if (h === 0) { r = 255; g = 225; b = 240 }
-                else if (h < 4) { r = 235; g = 70; b = 150 }
-                if (open && Math.random() < 0.03) this.spark(i % w, Math.floor(i / w) - 1, ZAP_SPARK)
-            }
-            const a = gas[i] as number
-            if (a > 0) {
-                const gascolor = palette(this.world.gastype[i] as materialid)
-                r += ((gascolor[0] - r) * a) >> 8
-                g += ((gascolor[1] - g) * a) >> 8
-                b += ((gascolor[2] - b) * a) >> 8
-            }
-            this.imagedata.data[p] = r
-            this.imagedata.data[p + 1] = g
-            this.imagedata.data[p + 2] = b
-            this.imagedata.data[p + 3] = 255
         }
         this.drawPlayers(tick)
         this.splashes()
@@ -211,39 +254,29 @@ export class Renderer {
         this.ctx.putImageData(this.imagedata, 0, 0)
     }
     private drawCasts() {
-        
-        const W = this.world.width, H = this.world.height
         for (const c of this.world.casts) {
             const s = c.spell
-            if (s.form === "wall") continue // لم يُنفذ بعد
-                if (c.fade > 0) {
-                    if (c.paths) this.drawBolt(c)
-                    else this.drawBeam(c)
-                    continue
-                }
-            // الكثافة: الأكبر بين خلايا الاصطدام وخلايا انتهاء المدى
+            if (s.form === "wall") continue
+            if (c.fade > 0) {
+                if (c.paths) this.drawBolt(c)
+                else this.drawBeam(c)
+                continue
+            }
             const sum = (list: { amount: number }[]) => list.reduce((t, e) => t + e.amount, 0)
             const amount = Math.max(sum(s.on.impact), sum(s.on.expire))
             const full = Math.max(3, Math.min(20, Math.floor(Math.sqrt(amount))))
 
-            // التقدم في الإنشاء من 0 إلى 1
             const elapsed = s.castTime + s.startDelay - c.wait
             const progress = s.castTime > 0 ? Math.min(1, elapsed / s.castTime) : 1
             const size = Math.max(1, Math.round(full * progress))
 
             const base = elementColor[s.element]
             const r = size >> 1
-            for (let dy = -r; dy <= r; dy++) {
+            for (let dy = -r; dy <= r; dy++)
                 for (let dx = -r; dx <= r; dx++) {
                     if (dx * dx + dy * dy > r * r + r) continue // خارج الدائرة
-                    const x = c.x + dx, y = c.y + dy
-                    if (x < 0 || x >= W || y < 0 || y >= H) continue
-                    const p = (y * W + x) * 4
-                    this.imagedata.data[p] = base[0] + 60
-                    this.imagedata.data[p + 1] = base[1] + 60
-                    this.imagedata.data[p + 2] = base[2] + 60
+                    this.put(c.x + dx, c.y + dy, base[0] + 60, base[1] + 60, base[2] + 60)
                 }
-            }
         }
     }
 
@@ -261,12 +294,9 @@ export class Renderer {
 
         // مربع صغير نصف قطره r، مع تجاهل ما خرج من العالم
     private square(cx: number, cy: number, r: number, red: number, green: number, blue: number) {
-        const W = this.world.width, H = this.world.height
         for (let y = cy - r; y <= cy + r; y++)
-            for (let x = cx - r; x <= cx + r; x++) {
-                if (x < 0 || x >= W || y < 0 || y >= H) continue
-                this.imagedata.data.set([red, green, blue, 255], (y * W + x) * 4)
-            }
+            for (let x = cx - r; x <= cx + r; x++)
+                this.put(x, y, red, green, blue)
     }
 
     private drawBeam(c: Cast) {
