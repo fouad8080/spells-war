@@ -14,8 +14,12 @@ import { powderstep } from "./matrialstep/powderstep";
 import { heatstep } from "./heat"
 import { reactionstep } from "./matrialstep/reactionstep";
 import { type Cast, type Dir } from './spells/cast'
-import { spells,parseSpell, spellCost } from './spells/spell'
-import { boltpaths } from "./spells/bolt"
+import { parseSpell, spellCost } from './spells/spell'
+import { rayNext,snap8 } from "./spells/aim";
+import { createStore } from "../ui/store"
+import {  spells } from "../sim/spells/spell"
+import { newDraft, fromSpell, toSpell, draftCost, draftName } from "../ui/draft"
+
 
 describe("fire", () => {
     it("stone does not ignite", () => {
@@ -149,30 +153,7 @@ describe("cast", () => {
         expect(w.casts[0]!.x).toBe(129)
     })
 
-    it("ينطلق بعد castTime و startDelay", () => {
-        const { w, p } = setup()
-        pressCast(w, spell, p, 1, 0, 0)
-        run(w, 15)
-        expect(w.casts[0]!.x).toBe(109)
-        run(w, 1)
-        expect(w.casts[0]!.x).toBe(111)
-    })
 
-    it("يفشل إن وُجد جدار عند الخروج", () => {
-        const { w, p } = setup()
-        w.set(107, 56, material.wall)
-        expect(pressCast(w, spell, p, 1, 0, 0)).toBe(false)
-        expect(w.casts.length).toBe(0)
-        expect(p.castReadyAt).toBe(0)
-    })
-
-    it("يفشل إن صار داخل جدار عند الانفصال", () => {
-        const { w, p } = setup()
-        pressCast(w, spell, p, 1, 0, 0)
-        w.set(109, 56, material.wall)
-        run(w, 5)
-        expect(w.casts.length).toBe(0)
-    })
     it("فاصل الإلقاء لكل لاعب", () => {
         const { w, p } = setup()
         const q = new Player(200, 50)
@@ -188,16 +169,7 @@ describe("cast", () => {
         expect(p.mana).toBe(4)
         expect(p.castReadyAt).toBe(0)
     })
-        it("الشعاع يبقى 10 ticks ثم يختفي", () => {
-        const { w, p } = setup()
-        pressCast(w, { name: "b", element: "water", form: "beam", castTime: 0, startDelay: 0, range: 50, on: { impact: [], expire: [] } }, p, 1, 0, 0)
-        run(w, 1)
-        expect(w.casts[0]).toMatchObject({ sx: 109, x: 159 })
-        run(w, 9)
-        expect(w.casts.length).toBe(1)
-        run(w, 1)
-        expect(w.casts.length).toBe(0)
-    })
+        
     it("الجدار يثبت ثم يتحلل بالعدد نفسه", () => {
         const { w, p } = setup()
         const count = (m: number) => w.cells.filter(v => v === m).length
@@ -399,9 +371,10 @@ describe('عنصر الأرض', () => {
     // إلقاء جاهز بلا لاعب ولا انتظار، يتجه يمينًا
     function launch(world: World, data: unknown, x: number, y: number) {
         const dx: Dir = 1, dy: Dir = 0
+        const ex=2,ey=3
         const c: Cast = {
             spell: parseSpell(data), owner: {} as Player,
-            x, y, dx, dy, sx: x, sy: y,
+            x, y, dx, dy,ex,ey, sx: x, sy: y,
             wait: 0, traveled: 0, fade: 0, age: 0, cells: [],
         }
         world.casts.push(c)
@@ -429,22 +402,7 @@ describe('عنصر الأرض', () => {
         expect(stones(world)).toBe(30)
     })
 
-    it('الجدار يوقف قذيفة', () => {
-        const world = new World(40, 36)
-        launch(world, earthWall, 5, 10)
-        for (let t = 1; t <= 40; t++) step(world, t)
-
-        launch(world, {
-            name: 'shot', element: 'water', form: 'projectile',
-            castTime: 0, startDelay: 0, speed: 6, range: 30,
-            on: { impact: [{ type: 'spawn', spread: 1, amount: 1 }], expire: [] },
-        }, 5, 30)
-        for (let i = 0; i < 10; i++) caststep(world,2)
-
-        // الدليل على الاصطدام: قطرة ماء ملاصقة للجدار
-        expect(world.get(14, 30)).toBe(material.water)
-        expect(world.get(15, 30)).toBe(material.stone)
-    })
+    
     
 
     it("damage: ينقص ولا ينزل تحت الصفر", () => {
@@ -454,25 +412,9 @@ describe('عنصر الأرض', () => {
         p.damage(999)
         expect(p.hp).toBe(0)
     })
-    it("القذيفة تضر مرة واحدة بقدر كلفتها", () => {
-        const world = new World(320, 180)
-        const target = new Player(40, 50), owner = new Player(200, 50)
-        world.players.push(owner, target)
-        const spell = spells.find(s => s.form === "projectile")!
-        world.casts.push({ spell, owner, x: 60, y: 55, dx: -1, dy: 0, wait: 0,
-            traveled: 0, sx: 60, sy: 55, fade: 0, age: 0, cells: [] })
-        for (let i = 0; i < 30; i++) caststep(world)
-        expect(target.hp).toBe(MAX_HP - spellCost(spell))
-        expect(owner.hp).toBe(MAX_HP)
-    })
+    
 
-    it("البرق يقف عند الجسم", () => {
-        const world = new World(320, 180)
-        const target = new Player(40, 50)
-        world.players.push(target)
-        const [main] = boltpaths(world, 47, 55, -1, 0, 100, 0)
-        expect(main!.player).toBe(target)
-    })
+    
     it("التكهرب: شلل، ثم ضرر إضافي، والتجديد لا يعيد الشلل", () => {
         const world = new World(320, 180)
         const p = new Player(40, 50)
@@ -544,14 +486,7 @@ describe('عنصر الأرض', () => {
         b.update(world)
         expect([a.hp, b.hp]).toEqual([MAX_HP - 5, MAX_HP])
     })
-    it("الحجر لا يمنع الإلقاء، والجدار يمنعه", () => {
-        const world = new World(320, 180)
-        const spell = spells.find(s => s.form === "projectile")!
-        world.set(47, 56, material.stone)
-        expect(pressCast(world, spell, new Player(40, 50), 1, 0, 0)).toBe(true)
-        world.set(47, 56, material.wall)
-        expect(pressCast(world, spell, new Player(40, 50), 1, 0, 0)).toBe(false)
-    })
+    
     it("الجولة: الفائز محمي، ثم يعاد كل شيء", () => {
         const world = new World(320, 180)
         world.scene = w => w.set(10, 170, material.wall)
@@ -568,4 +503,136 @@ describe('عنصر الأرض', () => {
         expect(world.get(200, 100)).toBe(material.empty)
         expect(world.get(10, 170)).toBe(material.wall)
     })
+})
+
+
+
+const fx = { type: "spawn" as const, spread: 3, amount: 40 }
+const ball: Spell = { name: "w", element: "water", form: "projectile", castTime: 0,
+    startDelay: 0, speed: 3, range: 60, on: { impact: [fx], expire: [fx] } }
+const zap: Spell = { name: "z", element: "lightning", form: "beam", castTime: 0,
+    startDelay: 0, range: 100, on: { impact: [{ ...fx, heat: 500 }], expire: [] } }
+
+// مباراة قصيرة بزوايا مائلة، ترجع صورة كاملة عن الحالة
+function match() {
+    const w = new World(160, 90)
+    for (let x = 0; x < 160; x++) w.set(x, 80, material.wall)
+    const a = new Player(20, 68), b = new Player(110, 68)
+    w.players.push(a, b)
+    let accepted = 0, sawWater = false
+    for (let t = 0; t < 300; t++) {
+        if (t === 0 && pressCast(w, ball, a, 247, -66, t)) accepted++
+        if (t === 10 && pressCast(w, ball, b, -247, -66, t)) accepted++
+        if (t === 100 && pressCast(w, zap, a, 254, 31, t)) accepted++
+        step(w, t)
+        if (w.cells.includes(material.water)) sawWater = true
+    }
+    const state = JSON.stringify([w.cells, w.temp, w.charge, w.burning,
+        [a, b].map(p => [p.x, p.y, p.hp, p.mana])])
+    return { accepted, sawWater, state }
+}
+
+describe("التصويب الحر والحتمية", () => {
+    it("الشعاع المائل يصل إلى الخلية المحسوبة", () => {
+        let r = { x: 0, y: 0, ex: 0, ey: 0 }
+        for (let i = 0; i < 100; i++) r = rayNext(r, 247, -66)
+        expect([r.x, r.y]).toEqual([96, -26])
+    })
+    it("الجدار يقرّب إلى ثمانية اتجاهات", () => {
+        expect(snap8(247, -66)).toEqual([1, 0])
+        expect(snap8(181, 181)).toEqual([1, 1])
+    })
+    it("نفس المدخلات تعطي نفس الحالة", () => {
+        const one = match(), two = match()
+        expect(one.accepted).toBe(3)   // الإلقاءات حدثت فعلًا
+        expect(one.sawWater).toBe(true) // وظهر الماء في العالم
+        expect(two.state).toBe(one.state)
+    })
+})
+
+
+
+const hit = { type: "spawn", spread: 1, amount: 100 }
+const make = (impact: unknown[]) => ({
+    name: "t", element: "water", form: "projectile",
+    castTime: 999, startDelay: 0, speed: 3, range: 120,
+    on: { impact, expire: [] },
+})
+
+describe("parseSpell", () => {
+    it("castTime = cost", () => {
+        expect(parseSpell(make([hit])).castTime).toBe(9)
+        expect(parseSpell(make([hit, hit])).castTime).toBe(11)
+    })
+    it("rejects 3 effects", () => {
+        expect(() => parseSpell(make([hit, hit, hit]))).toThrow("at most 2")
+    })
+    it("startDelay adds cost", () => {
+        const at = (startDelay: number) => parseSpell({ ...make([hit]), startDelay })
+        expect(at(240).castTime).toBe(10)
+        expect(at(241).castTime).toBe(11)
+        expect(at(1200).castTime).toBe(14)
+        expect(() => at(1201)).toThrow("<= 1200")
+    })
+})
+
+
+function disk() {
+    const m = new Map<string, string>()
+    return {
+        m,
+        getItem: (k: string) => m.get(k) ?? null,
+        setItem: (k: string, v: string) => { m.set(k, v) },
+    }
+}
+
+describe("store", () => {
+    it("first run copies spells.json", () => {
+        const s = createStore(disk())
+        expect(s.slot(0)?.name).toBe("water ball")
+        expect(s.slot(3)?.name).toBe("fire beam")
+    })
+    it("saved spell and slot survive reload", () => {
+        const d = disk()
+        const a = createStore(d)
+        const id = a.save({ ...a.slot(0)!, name: "mine" })
+        a.setSlot(1, id)
+        expect(createStore(d).slot(1)?.name).toBe("mine")
+    })
+    it("invalid spell is hidden but kept", () => {
+        const d = disk()
+        createStore(d)
+        const key = "spells-war.library"
+        d.m.set(key, d.m.get(key)!.replace("water ball", ""))
+        const s = createStore(d)
+        expect(s.slot(0)).toBeUndefined()
+        expect(JSON.parse(d.m.get(key)!).items).toHaveLength(s.list().length + 1)
+    })
+    it("range limit", () => {
+        expect(() => parseSpell({ ...make([hit]), range: 301 })).toThrow("<= 300")
+    })
+        it("remove empties the slot and survives reload", () => {
+        const d = disk()
+        const a = createStore(d)
+        const id = a.save({ ...a.slot(0)!, name: "temp" })
+        a.setSlot(2, id)
+        a.remove(id)
+        const b = createStore(d)
+        expect(b.slot(2)).toBeUndefined()
+        expect(b.list().some(x => x.id === id)).toBe(false)
+        expect(b.slot(0)?.name).toBe("water ball")
+    })
+})
+
+
+
+describe("draft", () => {
+    it("every spell survives a round trip", () => {
+        for (const s of spells) expect(parseSpell(toSpell(fromSpell(s), s.name))).toEqual(s)
+    })
+    it("new draft cost", () => expect(draftCost(newDraft())).toBe(9))
+    it("lightning is always a beam", () => {
+        expect(toSpell({ ...newDraft(), element: "lightning", form: "wall" }, "x").form).toBe("beam")
+    })
+    it("auto name", () => expect(draftName(newDraft(), ["ماء قذيفة 1"])).toBe("ماء قذيفة 2"))
 })

@@ -5,11 +5,13 @@ import { Renderer } from './render/canvas'
 import { material } from './sim/material';
 import { buildgroups } from './sim/matrialstep/solidstep';
 import { pressCast } from './sim/spells/cast';
-import { spells } from './sim/spells/spell';
+import { createStore } from './ui/store';
 import { createSpellbar } from './ui/spellbar';
 import { createJoystick } from './ui/joystick';
 import { Player } from './sim/player';
 import { createHud } from './ui/hud';
+import { AIM, snap8 } from './sim/spells/aim';
+import { createPanel } from './ui/panel';
 
 
 
@@ -19,7 +21,7 @@ const Width =320;
 
 const limitmove =100;
 
-const secend = 1000/60;
+const secend = 1000/120;
 
 let accumulator = 0;
 
@@ -50,8 +52,9 @@ const dqt=document.getElementById("score")as HTMLElement
 
 
 
-const currentSpell = createSpellbar(spells)
-
+const store = createStore()
+const spellbar = createSpellbar(i => store.slot(i))
+createPanel(store, spellbar.refresh)
 // مؤقت حتى تأتي العصا: لمس العالم يلقي نحو اليسار
 const player = new Player(80, 20)
 world.players.push(player)   // بدل السطر القديم
@@ -60,9 +63,23 @@ world.players.push(dummy)
 const updateHud = createHud(world,player, dummy)
 
 
+const aim = { x: 0, y: 0 } // للرسم فقط، لا يدخل المحاكاة
+
 createJoystick("stick", "knob", {
-    release: (dx, dy) => pressCast(world, currentSpell(), player, dx, dy, ticks),
+    aim: (x, y) => {
+        if (spellbar.current()?.form === "wall") {
+            const [wx, wy] = snap8(x, y)
+            x = wx * AIM; y = wy * AIM
+        }
+        aim.x = x; aim.y = y
+    },
+    release: (dx, dy) => {
+        const spell = spellbar.current()
+        if (spell) pressCast(world, spell, player, dx, dy, ticks)
+    },
 })
+
+
 createJoystick("move", "moveknob", {
     move: (dx, dy) => { player.inputX = dx; player.inputY = dy },
 })
@@ -96,7 +113,7 @@ function frame(now:number){
         
         // داخل frame:
         const t0 = performance.now()
-        renderer.render(ticks)
+        renderer.render(ticks, aim)
         total += performance.now() - t0
         frames++
         if (frames === 300) {

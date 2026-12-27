@@ -16,17 +16,25 @@ body { background: black; overflow: hidden; }
     background-color: rgb(235, 235, 235);
     image-rendering: pixelated;
 }
-#spellbar {
-    position: fixed; top: 8px; left: 50%;
-    transform: translateX(-50%); /* توسيط */
-    display: flex; gap: 8px;
-}
+/* بلا transform هنا، وإلا تحركت الأزرار مع الحاوية */
 #spellbar button {
-    padding: 8px 12px; border-radius: 8px;
-    border: 2px solid #555; background: #222; color: white;
-    touch-action: manipulation; /* لا تكبير بالضغط المزدوج */
+    position: fixed;
+    width: 56px; height: 56px; border-radius: 50%;
+    border: 2px solid #555; background: rgb(34 34 34 / 80%); color: white;
+    font-size: 11px; line-height: 1.1; padding: 2px;
+    touch-action: none;
+    user-select: none;
 }
-#spellbar button.active { border-color: orange; }
+
+#spellbar button.active { border-color: orange; border-width: 4px; }
+
+/* قوس حول مركز العصا: نصف قطره 118px، وبين كل زرين 30 درجة */
+#spellbar button:nth-child(1) { right: 56px;  bottom: 196px; }
+#spellbar button:nth-child(2) { right: 126px; bottom: 177px; }
+#spellbar button:nth-child(3) { right: 177px; bottom: 126px; }
+#spellbar button:nth-child(4) { right: 196px; bottom: 56px; }
+
+
 #stick , #move {
     position: fixed; bottom: 24px;
     width: 120px; height: 120px; border-radius: 50%;
@@ -37,4 +45,67 @@ body { background: black; overflow: hidden; }
 #knob , #moveknob {
     width: 50px; height: 50px; border-radius: 50%;
     background: orange; pointer-events: none;
+}
+
+#panel-open {
+    position: fixed; top: 8px; right: 8px; width: 44px; height: 44px;
+    border-radius: 8px; border: 2px solid #555; background: #222; color: white;
+}
+#panel {
+    position: fixed; inset: 8px 160px; z-index: 20; padding: 10px 14px; gap: 10px;
+    border: 1px solid #3a3558; border-radius: 16px;
+    display: flex; flex-direction: column;
+    background: rgb(15 13 26 / 88%); color: #f2efff;
+}
+#panel button { border: 1px solid #3a3558; background: #1c1930; border-radius: 10px; }
+[data-element] { --el: #6b668a; }
+[data-element="water"] { --el: #3fa9f5; }
+[data-element="fire"] { --el: #ff7a2f; }
+[data-element="earth"] { --el: #c08a4a; }
+[data-element="lightning"] { --el: #ff6fd0; }
+
+.panel-tabs { display: flex; gap: 6px; }
+#panel .panel-tabs button { padding: 6px 22px; border-radius: 999px; }
+#panel .panel-tabs button.active { background: #f2efff; color: #0f0d1a; }
+#panel .panel-tabs button:last-child { margin-left: auto; padding: 6px 14px; }
+
+.panel-assign { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.panel-slots { display: flex; gap: 8px; }
+#panel .slot {
+    flex: 1; min-width: 0; display: grid; padding: 6px;
+    border-bottom: 4px solid var(--el);
+}
+#panel .ready .slot { border-top-style: dashed; border-top-color: #f2efff; }
+.slot small, .card small, .panel-hint { color: #a9a3c7; font-size: 11px; direction: rtl; }
+.slot b, .card b { font-size: 13px; }
+.panel-hint { text-align: center; }
+
+.panel-list {
+    flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-content: start;
+}
+#panel .card { display: grid; text-align: left; padding: 8px 10px; border-left: 5px solid var(--el); }
+#panel .card.active {
+    border-color: var(--el);
+    background: color-mix(in srgb, var(--el) 28%, #1c1930);
+}
+
+.cr { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; font-size: 12px; }
+.cr-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+#panel .cr button { padding: 4px 10px; }
+#panel .cr button:disabled { opacity: .4; }
+.cr-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.cr-row { display: grid; grid-template-columns: 60px 1fr 46px; gap: 6px; align-items: center; margin-bottom: 4px; }
+.cr-row input { min-width: 0; accent-color: orange; }
+.cr-box { border: 1px solid #3a3558; border-radius: 10px; padding: 6px; margin-bottom: 6px; }
+.cr-footer {
+    position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center;
+    background: #0f0d1a; padding: 6px 0;
+}
+.cr-footer input { width: 120px; min-width: 0; background: #1c1930; border-radius: 8px; padding: 4px 8px; }
+.cr-footer .over { color: #ff5c5c; }
+#panel button.active {
+    border-color: orange;
+    background: #5a3d10;
+    box-shadow: 0 0 0 1px orange;
 }

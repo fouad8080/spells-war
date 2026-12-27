@@ -7,37 +7,48 @@ import { place } from "../spawn"
 import { materialinfo } from "../materialinfo"
 import { placesolid } from "../matrialstep/solidstep"
 import { boltpaths, electrify } from "./bolt"
+import { AIM, rayNext, snap8 } from "./aim"
+
 
 export const BOLT_FADE = 30
 
 
 export type Dir = -1 | 0 | 1
 
-export type Cast = { spell: Spell; owner: Player; x: number; y: number; dx: Dir; dy: Dir; wait: number; traveled: number; sx: number; sy: number; fade: number,age: number; cells: number[] ,paths?: number[][]}
+export type Cast = { spell: Spell; owner: Player; x: number; y: number; dx: number, dy: number,ex: number, ey: number; wait: number; traveled: number; sx: number; sy: number; fade: number,age: number; cells: number[] ,paths?: number[][]}
 export const BEAM_FADE = 10
 
 const CAST_GAP = 30
 const OUT = 3 // المسافة خارج الجسم
 
 // نقطة الخروج: خارج الجسم في اتجاه التصويب
-function origin(p: Player, dx: Dir, dy: Dir) {
-    return {
-        x: dx < 0 ? p.x - 1 - OUT : dx > 0 ? p.x + PW + OUT : p.x + (PW >> 1),
-        y: dy < 0 ? p.y - 1 - OUT : dy > 0 ? p.y + PH + OUT : p.y + (PH >> 1),
-    }
+// من مركز الجسم على خط التصويب حتى نخرج من حوله
+function origin(p: Player, dx: number, dy: number) {
+    let r = { x: p.x + (PW >> 1), y: p.y + (PH >> 1), ex: 0, ey: 0 }
+    while (r.x > p.x - 1 - OUT && r.x < p.x + PW + OUT &&
+           r.y > p.y - 1 - OUT && r.y < p.y + PH + OUT)
+        r = rayNext(r, dx, dy)
+    return r
 }
 
-// لا جدار ولا صلب من حافة الجسم حتى نقطة الخروج
-function clear(world: World, x: number, y: number, dx: Dir, dy: Dir): boolean {
+// لا جدار من نقطة الخروج رجوعًا نحو الجسم
+function clear(world: World, x: number, y: number, dx: number, dy: number): boolean {
+    let r = { x, y, ex: 0, ey: 0 }
     for (let k = 0; k <= OUT; k++) {
-        if (world.getkind(x - dx * k, y - dy * k) === kind.walls) return false
+        if (world.getkind(r.x, r.y) === kind.walls) return false
+        r = rayNext(r, -dx, -dy)
     }
     return true
 }
 
-export function pressCast(world: World, spell: Spell, owner: Player, dx: Dir, dy: Dir, tick: number): boolean {
+export function pressCast(world: World, spell: Spell, owner: Player, dx: number, dy: number, tick: number): boolean {
     if (owner.hp === 0 || owner.stun > 0 || tick < owner.castReadyAt || (dx === 0 && dy === 0)) return false
+    if (spell.form === "wall") { // الجدار يبقى 8 اتجاهات
+        const [wx, wy] = snap8(dx, dy)
+        dx = wx * AIM; dy = wy * AIM
+    }
     const o = origin(owner, dx, dy)
+    
     if (!clear(world, o.x, o.y, dx, dy)) return false // لا يُحتسب فاصل الإلقاء
     const cost = spellCost(spell)
     if (owner.mana < cost) return false
@@ -105,20 +116,22 @@ function strike(world: World, c: Cast, s: Extract<Spell, { form: "beam" }>, tick
 // ترجع true حين ينتهي الإلقاء
 function advance(world: World, c: Cast, tick: number): boolean {
     const s = c.spell
-    if (s.form === "wall") return wallstep(world, c, s)
+    if (s.form === "wall") {
+        c.dx = Math.sign(c.dx); c.dy = Math.sign(c.dy) // wallstep تحتاج -1/0/1
+        return wallstep(world, c, s)
+    }
     if (s.form === "beam" && s.element === "lightning") { strike(world, c, s, tick); return true }
     const steps = s.form === "beam" ? s.range : s.speed
     if (s.form === "beam") { c.sx = c.x; c.sy = c.y } // بداية الشعاع
-    for (let i = 0; i < steps; i++) {
-        const nx = c.x + c.dx, ny = c.y + c.dy
-        const target = playerAt(world, c.x, c.y) ?? playerAt(world, nx, ny)
-        if (target || world.get(nx, ny) !== material.empty) {
+        for (let i = 0; i < steps; i++) {
+        const n = rayNext(c, c.dx, c.dy)
+        const target = playerAt(world, c.x, c.y) ?? playerAt(world, n.x, n.y)
+        if (target || world.get(n.x, n.y) !== material.empty) {
             target?.damage(spellCost(s))
             for (const e of s.on.impact) c.cells.push(...spawn(world, c.x, c.y, s.element, e))
             return true
         }
-        c.x = nx
-        c.y = ny
+        Object.assign(c, n)
         c.traveled++
         if (c.traveled >= s.range) {
             for (const e of s.on.expire) c.cells.push(...spawn(world, c.x, c.y, s.element, e))

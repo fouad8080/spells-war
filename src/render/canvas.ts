@@ -4,7 +4,7 @@ import { material, type materialid } from "../sim/material";
 import { PH,PW } from "../sim/player";
 import { BEAM_FADE, BOLT_FADE, type Cast } from "../sim/spells/cast";
 import { type Element } from "../sim/spells/spell";
-
+import { AIM } from "../sim/spells/aim"
 
 
 // هاش صحيح: (x, y) ← عدد 32 بت. الموضع نفسه يعطي الناتج نفسه دائمًا (لا عشوائية)
@@ -73,6 +73,9 @@ export class Renderer {
     private camy = 0
     private ox = 0   // الكاميرا مقرّبة لعدد صحيح
     private oy = 0
+    private readonly lasthp: number[] = []  // صحة كل لاعب في الرسم السابق
+    private readonly flash: number[] = []   // ما بقي من الوميض
+    private shake = 0                       // ما بقي من الاهتزاز
 
     constructor(world:World){
         this.world = world
@@ -110,15 +113,42 @@ export class Renderer {
             }
         }
     }
+
+    private drawArrow() {
+        const p = this.world.players[1]
+        if (!p || p.hp === 0) return
+
+        // -1 أو 1 إن كان خارج النافذة على هذا المحور، و0 إن لم يكن
+        const dx = p.x + PW <= this.ox ? -1 : p.x >= this.ox + VIEW_W ? 1 : 0
+        const dy = p.y + PH <= this.oy ? -1 : p.y >= this.oy + VIEW_H ? 1 : 0
+        if (dx === 0 && dy === 0) return // ظاهر، فلا سهم
+
+        // رأس السهم: مركز الخصم محصورًا داخل النافذة بهامش 2
+        const x = Math.max(this.ox + 2, Math.min(this.ox + VIEW_W - 3, p.x + (PW >> 1)))
+        const y = Math.max(this.oy + 2, Math.min(this.oy + VIEW_H - 3, p.y + (PH >> 1)))
+
+        for (let a = 0; a < 5; a++) {
+            if (dx !== 0 && dy !== 0) { // قطري: مثلث في الزاوية
+                for (let b = 0; b < 5 - a; b++)
+                    this.put(x - dx * a, y - dy * b, 255, 0, 200)
+            } else {                    // مستقيم: يتسع كلما ابتعدنا عن الرأس
+                for (let s = -(a >> 1); s <= a >> 1; s++)
+                    this.put(x - dx * a + (dx === 0 ? s : 0), y - dy * a + (dy === 0 ? s : 0), 255, 0, 200)
+            }
+        }
+    }
+
     private drawPlayers(tick: number) {
-        for (const p of this.world.players) {
-            const flash = p.shock > 0 && (tick & 4) !== 0
-            const g = flash ? 225 : 0
-            const b = flash ? 240 : 200
+        this.world.players.forEach((p, n) => {
+            const hit = this.flash[n]! > 0
+            const zap = p.shock > 0 && (tick & 4) !== 0
+            const r = 255
+            const g = hit ? 255 : zap ? 225 : 0
+            const b = hit ? 255 : zap ? 240 : 200
             for (let dy = 0; dy < PH; dy++)
                 for (let dx = 0; dx < PW; dx++)
-                    this.put(p.x + dx, p.y + dy, 255, g, b)
-        }
+                    this.put(p.x + dx, p.y + dy, r, g, b)
+        })
     }
 
     private updateCamera(steps: number) {
@@ -133,7 +163,27 @@ export class Renderer {
         this.ox = Math.round(this.camx)
         this.oy = Math.round(this.camy)
     }
-
+    // يقرأ الصحة فقط: إن نقصت فومض، وإن كان الضرر كبيرًا فاهتز
+    private feel(steps: number) {
+        this.shake = Math.max(0, this.shake - steps)
+        this.world.players.forEach((p, n) => {
+            const lost = (this.lasthp[n] ?? p.hp) - p.hp
+            this.lasthp[n] = p.hp
+            this.flash[n] = Math.max(0, (this.flash[n] ?? 0) - steps)
+            if (lost <= 0) return
+            this.flash[n] = 6
+            const visible = p.x + PW > this.ox && p.x < this.ox + VIEW_W &&
+                p.y + PH > this.oy && p.y < this.oy + VIEW_H
+            if (lost >= 8 && (n === 0 || visible)) this.shake = 10
+        })
+        if (this.shake === 0) return
+        const a = this.shake > 5 ? 2 : 1 // يخف في النصف الثاني
+        this.ox += this.shake & 2 ? a : -a
+        this.oy += this.shake & 1 ? a : -a
+        // لا نخرج عن العالم
+        this.ox = Math.max(0, Math.min(this.world.width - VIEW_W, this.ox))
+        this.oy = Math.max(0, Math.min(this.world.height - VIEW_H, this.oy))
+    }
     // بكسل بإحداثيات العالم، ويُهمل إن كان خارج النافذة
     private put(x: number, y: number, r: number, g: number, b: number) {
         const vx = x - this.ox, vy = y - this.oy
@@ -176,11 +226,12 @@ export class Renderer {
             this.watercasts.delete(c)
         }
     }
-    render(tick: number) {
+    render(tick: number, aim?: { x: number; y: number }) {
         const w = this.world.width
         const steps = Math.min(6, tick - this.lasttick)
         this.lasttick = tick
         this.updateCamera(steps)
+        this.feel(steps)
         const gas = this.world.firstgascells
 
         for (let vy = 0; vy < VIEW_H; vy++) {
@@ -250,7 +301,8 @@ export class Renderer {
             this.square(x, y, 0, c[0], c[1], c[2])
         }
         this.drawCasts()
-        
+        if (aim) this.drawAim(aim.x, aim.y)
+        this.drawArrow()
         this.ctx.putImageData(this.imagedata, 0, 0)
     }
     private drawCasts() {
@@ -279,6 +331,15 @@ export class Renderer {
                 }
         }
     }
+    private drawAim(ax: number, ay: number) {
+        const p = this.world.players[0]
+        if (!p || p.hp === 0 || (ax === 0 && ay === 0)) return
+        const cx = p.x + (PW >> 1), cy = p.y + (PH >> 1)
+        for (let k = 0; k < 5; k++) {
+            const d = 12 + k * 6 // بُعد النقطة بالخلايا
+            this.put(cx + Math.round(ax * d / AIM), cy + Math.round(ay * d / AIM), 255, 255, 255)
+        }
+    }
 
     private drawBolt(c: Cast) {
         if (c.fade < 10 && c.fade & 2) return // يرمش قبل الاختفاء
@@ -301,14 +362,14 @@ export class Renderer {
 
     private drawBeam(c: Cast) {
         const [r, g, b] = elementColor[c.spell.element]
-        const edge = Math.ceil((c.fade * 3) / BEAM_FADE) // 3 ثم 2 ثم 1
-        const n = Math.max(Math.abs(c.x - c.sx), Math.abs(c.y - c.sy))
-
-        // الحافة أولًا بلون العنصر
-        for (let k = 0; k <= n; k++)
-            this.square(c.sx + c.dx * k, c.sy + c.dy * k, edge, r, g, b)
-        // ثم القلب الساطع فوقها (المصفوفة تقصّ ما فوق 255)
-        for (let k = 0; k <= n; k++)
-            this.square(c.sx + c.dx * k, c.sy + c.dy * k, edge >> 1, r + 170, g + 170, b + 170)
+        const edge = Math.ceil((c.fade * 3) / BEAM_FADE)
+        const n = Math.max(1, Math.abs(c.x - c.sx), Math.abs(c.y - c.sy))
+        const line = (size: number, red: number, green: number, blue: number) => {
+            for (let k = 0; k <= n; k++)
+                this.square(c.sx + Math.round((c.x - c.sx) * k / n),
+                    c.sy + Math.round((c.y - c.sy) * k / n), size, red, green, blue)
+        }
+        line(edge, r, g, b)
+        line(edge >> 1, r + 170, g + 170, b + 170)
     }
 }

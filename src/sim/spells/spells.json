@@ -11,7 +11,7 @@
     "castTime": 5, "startDelay": 0, "range": 300,
     "on": { "impact": [{ "type": "spawn", "spread": 3, "amount": 200  ,"heat": -500 }], "expire": [] } },
     { "name": "fire beam", "element": "fire", "form": "beam",
-    "castTime": 5, "startDelay": 0, "range": 300,
+    "castTime": 5, "startDelay": 1200, "range": 300,
     "on": { "impact": [{ "type": "spawn", "spread": 6, "amount": 200 }], "expire": [] } },
   { "name": "fire wall", "element": "fire", "form": "wall",
   "castTime": 20, "startDelay": 0, "width": 42, "height": 3, "distance": 20, "duration": 90,

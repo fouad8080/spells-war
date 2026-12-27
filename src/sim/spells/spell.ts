@@ -8,6 +8,15 @@ export type Pattern = "circle" | "spray"
 export type SpellEffect = { type: "spawn"; spread: number; amount: number; element?: Element; heat?: number }
 export const MIN_HEAT = -500
 export const MAX_HEAT = 2000
+export const MAX_EFFECTS = 2
+export const TICKS_PER_SECOND = 120 // يطابق secend في main.ts
+export const MAX_DELAY = 10 * TICKS_PER_SECOND
+export const LIMITS = {
+    spread: [1, 10], amount: [1, 400], heat: [MIN_HEAT, MAX_HEAT],
+    startDelay: [0, MAX_DELAY], range: [1, 300], speed: [1, 6],
+    width: [1, 80], height: [1, 6], distance: [5, 100], duration: [10, 300],
+} as const
+
 export type Events = { impact: SpellEffect[]; expire: SpellEffect[] }
 
 type Base = { name: string; element: Element; castTime: number; startDelay: number; }
@@ -39,14 +48,15 @@ function oneOf<T extends string>(v: unknown, list: readonly T[], at: string): T 
 }
 function effects(v: unknown, at: string): SpellEffect[] {
     if (!Array.isArray(v)) fail(`${at} must be a list`)
+    if (v.length > MAX_EFFECTS) fail(`${at} must have at most ${MAX_EFFECTS} effects`)
     return v.map((item: unknown) => {
         const o = obj(item, at)
-        return {
+                return {
             type: oneOf(o.type, ["spawn"], `${at}.type`),
-            spread: limited(o.spread, 1, 10, `${at}.spread`),
-            amount: limited(o.amount, 1, 400, `${at}.amount`),
+            spread: limited(o.spread, ...LIMITS.spread, `${at}.spread`),
+            amount: limited(o.amount, ...LIMITS.amount, `${at}.amount`),
             ...(o.element === undefined ? {} : { element: oneOf(o.element, ELEMENTS, `${at}.element`) }),
-            ...(o.heat === undefined ? {} : { heat: limited(o.heat, MIN_HEAT, MAX_HEAT, `${at}.heat`) }),
+            ...(o.heat === undefined ? {} : { heat: limited(o.heat, ...LIMITS.heat, `${at}.heat`) }),
         }
     })
 }
@@ -58,8 +68,8 @@ function readSpell(data: unknown): Spell {
     const base: Base = {
         name,
         element: oneOf(o.element, ELEMENTS, `${name}.element`),
-        castTime: int(o.castTime, 0, `${name}.castTime`),
-        startDelay: int(o.startDelay, 0, `${name}.startDelay`),
+        castTime: 0, // يُحسب في parseSpell
+        startDelay: limited(o.startDelay, ...LIMITS.startDelay, `${name}.startDelay`),
     }
     const form = oneOf(o.form, ["projectile", "beam", "wall"], `${name}.form`)
         if (base.element === "lightning" && form !== "beam") fail(`${name}.form must be beam for lightning`)
@@ -67,25 +77,26 @@ function readSpell(data: unknown): Spell {
         const on = { expire: effects(obj(o.on, `${name}.on`).expire, `${name}.expire`) }
         const permanent = base.element === "earth" // دائم: بلا مدة ولا expire
         if (permanent && on.expire.length > 0) fail(`${name}.expire must be empty for earth`)
-        return {
+                return {
             ...base, form, on,
-            width: limited(o.width, 1, 80, `${name}.width`),
-            height: limited(o.height, 1, 6, `${name}.height`),
-            distance: limited(o.distance, 5, 100, `${name}.distance`),
-            duration: permanent ? 0 : limited(o.duration, 10, 300, `${name}.duration`),
+            width: limited(o.width, ...LIMITS.width, `${name}.width`),
+            height: limited(o.height, ...LIMITS.height, `${name}.height`),
+            distance: limited(o.distance, ...LIMITS.distance, `${name}.distance`),
+            duration: permanent ? 0 : limited(o.duration, ...LIMITS.duration, `${name}.duration`),
         }
     }
     const e = obj(o.on, `${name}.on`)
     const on: Events = { impact: effects(e.impact, `${name}.impact`), expire: effects(e.expire, `${name}.expire`) }
-    const range = limited(o.range, 1, 300, `${name}.range`)
+    const range = limited(o.range, ...LIMITS.range, `${name}.range`)
     if (form === "beam") return { ...base, form, range, on }
-    return { ...base, form, range, on, speed: limited(o.speed, 1, 6, `${name}.speed`) }
+    return { ...base, form, range, on, speed: limited(o.speed, ...LIMITS.speed, `${name}.speed`) }
 }
 
 export function parseSpell(data: unknown): Spell {
     const s = readSpell(data)
-    if (spellCost(s) > MAX_MANA) fail(`${s.name} costs more than ${MAX_MANA}`)
-    return s
+    const cost = spellCost(s)
+    if (cost > MAX_MANA) fail(`${s.name} costs more than ${MAX_MANA}`)
+    return { ...s, castTime: cost }
 }
 
 export const spells: Spell[] = (raw as unknown[]).map(parseSpell)
@@ -104,5 +115,6 @@ export function spellCost(s: Spell): number {
         list = [...s.on.impact, ...s.on.expire]
     }
     for (const e of list) cost += Math.ceil(e.amount / 50) + Math.ceil(Math.abs(e.heat ?? 0) / 100)
+    cost += Math.ceil(s.startDelay / (2 * TICKS_PER_SECOND)) // +1 لكل ثانيتين
     return cost
 }

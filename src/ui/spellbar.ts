@@ -1,22 +1,30 @@
 import type { Spell } from "../sim/spells/spell"
+import { SLOTS } from "./store"
 
-// ترجع دالة تعطيك التعويذة المحددة الآن
-export function createSpellbar(spells: Spell[]): () => Spell {
+export function createSpellbar(slot: (i: number) => Spell | undefined) {
     const bar = document.getElementById("spellbar") as HTMLElement
     let selected = 0
+    let cache: (Spell | undefined)[] = []
 
-    const buttons = spells.map((spell, i) => {
+    const buttons = Array.from({ length: SLOTS }, (_, i) => {
         const b = document.createElement("button")
-        b.textContent = spell.name
         b.addEventListener("pointerdown", () => { selected = i; mark() })
         bar.appendChild(b)
         return b
     })
 
-    // يلوّن المحدد فقط
     function mark() {
         buttons.forEach((b, i) => b.classList.toggle("active", i === selected))
     }
-    mark()
-    return () => spells[selected]!
+    // تُستدعى بعد تغيير الخانات
+    function refresh() {
+        cache = buttons.map((b, i) => {
+            const spell = slot(i)
+            b.textContent = spell?.name ?? "—"
+            return spell
+        })
+        mark()
+    }
+    refresh()
+    return { current: () => cache[selected], refresh }
 }

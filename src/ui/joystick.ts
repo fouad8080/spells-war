@@ -1,5 +1,7 @@
 import type { Dir } from "../sim/spells/cast"
 
+import { AIM } from "../sim/spells/aim"
+
 const DEAD = 15 // سحبة أقصر من هذا = إلغاء
 const MAX = 45  // أبعد ما يصله المقبض
 
@@ -14,7 +16,7 @@ type Handler = (dx: Dir, dy: Dir) => void
 
 export function createJoystick(
         baseId: string, knobId: string,
-        on: { move?: Handler; release?: Handler },
+        on: { move?: Handler; release?: (ax: number, ay: number) => void ,aim?: (ax: number, ay: number) => void},
     ) {
     const base = document.getElementById(baseId)!
     const knob = document.getElementById(knobId)!
@@ -30,11 +32,14 @@ export function createJoystick(
         knob.style.transform = `translate(${x * k}px, ${y * k}px)`
         if (len > DEAD) on.move?.(toDir(x, y), toDir(y, x))
         else on.move?.(0, 0)
+        if (len > DEAD) on.aim?.(Math.round(x / len * AIM), Math.round(y / len * AIM))
+        else on.aim?.(0, 0)
     }
     function reset() {
         finger = null
         knob.style.transform = ""
         on.move?.(0, 0)
+        on.aim?.(0, 0)
     }
 
     base.addEventListener("pointerdown", e => {
@@ -45,11 +50,11 @@ export function createJoystick(
         
     })
     base.addEventListener("pointermove", e => { if (e.pointerId === finger) track(e) })
-    base.addEventListener("pointerup", e => {
+        base.addEventListener("pointerup", e => {
         if (e.pointerId !== finger) return
         track(e)
-        
-        if (Math.hypot(x, y) > DEAD) on.release?.(toDir(x, y), toDir(y, x))
+        const len = Math.hypot(x, y)
+        if (len > DEAD) on.release?.(Math.round(x / len * AIM), Math.round(y / len * AIM))
         reset()
     })
     base.addEventListener("pointercancel", reset)
