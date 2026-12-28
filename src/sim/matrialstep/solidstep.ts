@@ -3,7 +3,13 @@ import { bodystate } from "../body";
 import type { World } from "../world";
 import { playerAt ,STONE_MAX ,STONE_PER_DAMAGE} from "../player";
 
-
+// مصفوفة زيارة دائمة: كل استعمال يأخذ رقمًا جديدًا، فلا نحتاج إلى تصفيرها أو حجزها
+let marks = new Int32Array(0)
+let stamp = 0
+function newmark(world: World): number {
+    if (marks.length !== world.cells.length) marks = new Int32Array(world.cells.length)
+    return ++stamp
+}
 // هل تلمس القطعة جدارًا أو حد العالم؟ (getkind تُرجع walls خارج العالم)
 function touchesWall(world:World,cells:number[]):boolean{
     for (const i of cells) {
@@ -22,38 +28,34 @@ function smallest(cells:number[]):number{
     return m
 }
 
-export function rebuild(world:World,id:number){
+export function rebuild(world: World, id: number) {
     const group = world.groups[id]
-    if(!group) return
-    const visited = new Uint8Array(world.width*world.height)   // مؤقت، نحسّنه بعد القياس
-    const pieces:number[][] = []
+    if (!group) return
+    const mark = newmark(world)
+    const pieces: number[][] = []
 
-    // 1) نجمع كل القطع قبل أن نغيّر أي groupid
-    for (const i of group.cells) {
-        if(world.groupid[i]===id && visited[i]===0){
-            pieces.push(fill(world, i, j => world.groupid[j] === id, visited))
-        }
-    }
+    for (const i of group.cells)
+        if (world.groupid[i] === id && marks[i] !== mark)
+            pieces.push(fill(world, i, j => world.groupid[j] === id, marks, mark))
 
-    // 2) لم تبقَ خلية: تُحذف المجموعة
-    if(pieces.length===0){ world.removegroup(id); return }
+    if (pieces.length === 0) { world.removegroup(id); return }
 
-    // 3) القطعة التي فيها أصغر رقم تحتفظ بالرقم القديم
-    pieces.sort((a,b)=> smallest(a) - smallest(b))
+    // أصغر خلية لكل قطعة تُحسب مرة واحدة، لا عند كل مقارنة
+    const low = new Map(pieces.map(p => [p, smallest(p)]))
+    pieces.sort((a, b) => low.get(a)! - low.get(b)!)
 
     const first = pieces[0]!
-    const fe = edges(world,first)
+    const fe = edges(world, first)
     group.cells = first
     group.top = fe.top
     group.bottom = fe.bottom
-    group.anchored = touchesWall(world,first)
+    group.anchored = touchesWall(world, first)
     group.dirty = false
 
-    // 4) باقي القطع مجموعات جديدة (creategroup تضبط groupid لها)
     for (let k = 1; k < pieces.length; k++) {
         const p = pieces[k]!
-        const pe = edges(world,p)
-        world.creategroup(p,touchesWall(world,p),pe.top,pe.bottom,false)
+        const pe = edges(world, p)
+        world.creategroup(p, touchesWall(world, p), pe.top, pe.bottom, false)
     }
 }
 
@@ -72,16 +74,16 @@ export function rebuilddirty(world:World){
     }
 }
 
-export function fill(world: World, start: number,
-    match: (i: number) => boolean, visited: Uint8Array): number[] {
+export function fill(world: World, start: number, match: (i: number) => boolean,
+    visited: Uint8Array | Int32Array, mark = 1): number[] {
     const w = world.width
     const cells: number[] = []
     const stack: number[] = [start]
-    visited[start] = 1
+    visited[start] = mark
 
     const visit = (j: number) => {
-        if (visited[j] !== 1 && match(j)) {
-            visited[j] = 1
+        if (visited[j] !== mark && match(j)) {
+            visited[j] = mark
             stack.push(j)
         }
     }
@@ -91,7 +93,6 @@ export function fill(world: World, start: number,
         cells.push(i)
         const x = i % w
         const y = Math.floor(i / w)
-
         if (y > 0) visit(i - w)
         if (y + 1 < world.height) visit(i + w)
         if (x > 0) visit(i - 1)
@@ -103,16 +104,16 @@ export function fill(world: World, start: number,
 
 
 
-// top: خلايا ليس فوقها خلية من نفس المجموعة، bottom: ليس تحتها خلية منها
-function edges(world:World,cells:number[]):{top:number[],bottom:number[]}{
-    const inside = new Set(cells)
-    const top:number[]=[]
-    const bottom:number[]=[]
+function edges(world: World, cells: number[]): { top: number[], bottom: number[] } {
+    const mark = newmark(world)
+    for (const i of cells) marks[i] = mark
+    const top: number[] = []
+    const bottom: number[] = []
     for (const i of cells) {
-        if(!inside.has(i - world.width)) top.push(i)
-        if(!inside.has(i + world.width)) bottom.push(i)
+        if (marks[i - world.width] !== mark) top.push(i)
+        if (marks[i + world.width] !== mark) bottom.push(i)
     }
-    return {top,bottom}
+    return { top, bottom }
 }
 
 export function buildgroups(world: World) {

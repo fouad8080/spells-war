@@ -13,7 +13,7 @@ const inert: MaterialInfo = { burnTime: 0, spreadChance: 0, burnResult: material
 
 export const materialinfo: Record<materialid, MaterialInfo> = {
     [material.empty]: inert,
-    [material.sand]: inert,
+    [material.sand]: { ...inert, conductive: true  },
     [material.water]: { ...inert, conductive: true  },
     [material.wall]: inert,
     [material.fog]: inert,
@@ -23,6 +23,6 @@ export const materialinfo: Record<materialid, MaterialInfo> = {
     [material.flame]: { ...inert, burnTime: 100, spreadChance:1,burnResult: material.empty, startsBurning: true },
      [material.waterwall]: { ...inert, conductive: true },
     [material.firewall]: { ...inert, burnTime: 255, spreadChance:1,burnResult: material.empty, startsBurning: true },
-    [material.ice]: { ...inert, heatSlow: 8 },
-    [material.lava]: { ...inert, heatSlow: 8 },
+    [material.ice]: { ...inert, heatSlow: 100 },
+    [material.lava]: { ...inert, heatSlow: 100 },
 }

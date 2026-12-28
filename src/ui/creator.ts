@@ -1,7 +1,7 @@
-import { LIMITS, MAX_EFFECTS, TICKS_PER_SECOND, type Element, type SpellEffect } from "../sim/spells/spell"
+import { LIMITS, MAX_EFFECTS, TICKS_PER_SECOND, type Element, type SpellEffect , MOTIONS} from "../sim/spells/spell"
 import { MAX_MANA } from "../sim/player"
 import { SLOTS, type createStore } from "./store"
-import { ELEMENT_NAMES, FORM_NAMES, newDraft, newEffect, fromSpell, toSpell, fields, events, formOf, draftCost, draftName, type Field } from "./draft"
+import { ELEMENT_NAMES, FORM_NAMES, newDraft, newEffect, fromSpell, toSpell, fields, events, formOf, draftCost, draftName, type Field , MOTION_NAMES} from "./draft"
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, parent: HTMLElement, text = "") {
     const e = document.createElement(tag)
@@ -61,12 +61,21 @@ export function createCreator(root: HTMLElement, store: ReturnType<typeof create
     function effectBox(parent: HTMLElement, list: SpellEffect[], e: SpellEffect, i: number) {
         const box = el("div", parent)
         box.className = "cr-box"
-        const options: [Element | undefined, string][] = [[undefined, "مثلها"], ...ELEMENTS.map(x => [x, ELEMENT_NAMES[x]] as [Element, string])]
-        chips(box, options, e.element, v => { if (v) e.element = v; else delete e.element })
-        slider(box, "الكمية", LIMITS.amount, 1, e.amount, v => { e.amount = v })
-        if ((e.element ?? d.element) !== "lightning")
-            slider(box, "التباعد", LIMITS.spread, 1, e.spread, v => { e.spread = v })
-        slider(box, "الحرارة", LIMITS.heat, 50, e.heat ?? 0, v => { if (v) e.heat = v; else delete e.heat })
+        chips(box, [["spawn", "مادة"], ["explode", "انفجار"]] as [SpellEffect["type"], string][], e.type, v => {
+            if (v !== e.type) list[i] = v === "explode" ? { type: "explode", power: 6 } : newEffect()
+        })
+        if (e.type === "explode") {
+            const boom = e
+            slider(box, "القوة", LIMITS.power, 1, boom.power, v => { boom.power = v })
+        } else {
+            const s = e
+            const options: [Element | undefined, string][] = [[undefined, "مثلها"], ...ELEMENTS.map(x => [x, ELEMENT_NAMES[x]] as [Element, string])]
+            chips(box, options, s.element, v => { if (v) s.element = v; else delete s.element })
+            slider(box, "الكمية", LIMITS.amount, 1, s.amount, v => { s.amount = v })
+            if ((s.element ?? d.element) !== "lightning")
+                slider(box, "التباعد", LIMITS.spread, 1, s.spread, v => { s.spread = v })
+            slider(box, "الحرارة", LIMITS.heat, 50, s.heat ?? 0, v => { if (v) s.heat = v; else delete s.heat })
+        }
         el("button", box, "إزالة التأثير").addEventListener("click", () => { list.splice(i, 1); render() })
     }
 
@@ -95,6 +104,8 @@ export function createCreator(root: HTMLElement, store: ReturnType<typeof create
         chips(shape, ELEMENTS.map(x => [x, ELEMENT_NAMES[x]] as [Element, string]), d.element, v => { d.element = v })
         const forms = d.element === "lightning" ? (["beam"] as const) : (["projectile", "beam", "wall"] as const)
         chips(shape, forms.map(f => [f, FORM_NAMES[f]] as [typeof f, string]), formOf(d), v => { d.form = v })
+                if (formOf(d) !== "wall" && d.element !== "lightning")
+            chips(shape, MOTIONS.map(m => [m, MOTION_NAMES[m]] as [typeof m, string]), d.motion, v => { d.motion = v })
         for (const f of fields(d))
             slider(shape, FIELD_NAMES[f], LIMITS[f], f === "startDelay" ? 30 : 1, d[f], v => { d[f] = v },
                 f === "startDelay" || f === "duration" ? seconds : String)

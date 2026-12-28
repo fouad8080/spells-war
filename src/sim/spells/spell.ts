@@ -5,7 +5,9 @@ import raw from "./spells.json"
 const ELEMENTS = ["water", "fire", "earth", "lightning"] as const
 export type Element = (typeof ELEMENTS)[number]
 export type Pattern = "circle" | "spray"
-export type SpellEffect = { type: "spawn"; spread: number; amount: number; element?: Element; heat?: number }
+export type SpawnEffect = { type: "spawn"; spread: number; amount: number; element?: Element; heat?: number }
+export type ExplodeEffect = { type: "explode"; power: number }
+export type SpellEffect = SpawnEffect | ExplodeEffect
 export const MIN_HEAT = -500
 export const MAX_HEAT = 2000
 export const MAX_EFFECTS = 2
@@ -14,16 +16,19 @@ export const MAX_DELAY = 10 * TICKS_PER_SECOND
 export const LIMITS = {
     spread: [1, 10], amount: [1, 400], heat: [MIN_HEAT, MAX_HEAT],
     startDelay: [0, MAX_DELAY], range: [1, 300], speed: [1, 6],
-    width: [1, 80], height: [1, 6], distance: [5, 100], duration: [10, 300],
+    width: [1, 80], height: [1, 6], distance: [5, 100], duration: [10, 300], 
+    power: [2, 20],
 } as const
-
+export const MOTIONS = ["straight", "arc", "bounce", "boomerang", "pierce"] as const
+export type Motion = (typeof MOTIONS)[number]
+const MOTION_COST: Record<Motion, number> = { straight: 0, arc: 0, bounce: 2, boomerang: 2, pierce: 4 }
 export type Events = { impact: SpellEffect[]; expire: SpellEffect[] }
 
 type Base = { name: string; element: Element; castTime: number; startDelay: number; }
 
 export type Spell = Base & (
-    | { form: "projectile"; speed: number; range: number; on: Events }
-    | { form: "beam"; range: number; on: Events }
+    | { form: "projectile"; speed: number; range: number; on: Events; motion?: Motion }
+    | { form: "beam"; range: number; on: Events; motion?: Motion }
     | { form: "wall"; width: number; height: number; distance: number; duration: number;  on: { expire: SpellEffect[] } }
 )
 
@@ -49,10 +54,12 @@ function oneOf<T extends string>(v: unknown, list: readonly T[], at: string): T 
 function effects(v: unknown, at: string): SpellEffect[] {
     if (!Array.isArray(v)) fail(`${at} must be a list`)
     if (v.length > MAX_EFFECTS) fail(`${at} must have at most ${MAX_EFFECTS} effects`)
-    return v.map((item: unknown) => {
+    return v.map((item: unknown): SpellEffect => {
         const o = obj(item, at)
-                return {
-            type: oneOf(o.type, ["spawn"], `${at}.type`),
+        const type = oneOf(o.type, ["spawn", "explode"], `${at}.type`)
+        if (type === "explode") return { type, power: limited(o.power, ...LIMITS.power, `${at}.power`) }
+        return {
+            type,
             spread: limited(o.spread, ...LIMITS.spread, `${at}.spread`),
             amount: limited(o.amount, ...LIMITS.amount, `${at}.amount`),
             ...(o.element === undefined ? {} : { element: oneOf(o.element, ELEMENTS, `${at}.element`) }),
@@ -87,9 +94,12 @@ function readSpell(data: unknown): Spell {
     }
     const e = obj(o.on, `${name}.on`)
     const on: Events = { impact: effects(e.impact, `${name}.impact`), expire: effects(e.expire, `${name}.expire`) }
-    const range = limited(o.range, ...LIMITS.range, `${name}.range`)
-    if (form === "beam") return { ...base, form, range, on }
-    return { ...base, form, range, on, speed: limited(o.speed, ...LIMITS.speed, `${name}.speed`) }
+        const range = limited(o.range, ...LIMITS.range, `${name}.range`)
+    const motion = o.motion === undefined ? "straight" : oneOf(o.motion, MOTIONS, `${name}.motion`)
+    if (base.element === "lightning" && motion !== "straight") fail(`${name}.motion must be straight for lightning`)
+    const move = motion === "straight" ? {} : { motion }
+    if (form === "beam") return { ...base, form, range, on, ...move }
+    return { ...base, form, range, on, ...move, speed: limited(o.speed, ...LIMITS.speed, `${name}.speed`) }
 }
 
 export function parseSpell(data: unknown): Spell {
@@ -112,9 +122,13 @@ export function spellCost(s: Spell): number {
     } else {
         cost = (s.form === "beam" ? 5 : 2) + Math.ceil(s.range / 40)
         if (s.form === "projectile") cost += Math.ceil(s.speed / 2)
+        cost += MOTION_COST[s.motion ?? "straight"]
         list = [...s.on.impact, ...s.on.expire]
     }
-    for (const e of list) cost += Math.ceil(e.amount / 50) + Math.ceil(Math.abs(e.heat ?? 0) / 100)
+    for (const e of list)
+        cost += e.type === "explode"
+            ? Math.ceil(e.power * e.power / 25)
+            : Math.ceil(e.amount / 50) + Math.ceil(Math.abs(e.heat ?? 0) / 100)
     cost += Math.ceil(s.startDelay / (2 * TICKS_PER_SECOND)) // +1 لكل ثانيتين
     return cost
 }

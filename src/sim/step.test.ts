@@ -15,10 +15,13 @@ import { heatstep } from "./heat"
 import { reactionstep } from "./matrialstep/reactionstep";
 import { type Cast, type Dir } from './spells/cast'
 import { parseSpell, spellCost } from './spells/spell'
-import { rayNext,snap8 } from "./spells/aim";
+import { rayNext,snap8 ,AIM} from "./spells/aim";
 import { createStore } from "../ui/store"
 import {  spells } from "../sim/spells/spell"
 import { newDraft, fromSpell, toSpell, draftCost, draftName } from "../ui/draft"
+import { explode } from "./spells/explode"
+import { skycolor, HORIZON} from "../render/palette";
+
 
 
 describe("fire", () => {
@@ -376,6 +379,7 @@ describe('عنصر الأرض', () => {
             spell: parseSpell(data), owner: {} as Player,
             x, y, dx, dy,ex,ey, sx: x, sy: y,
             wait: 0, traveled: 0, fade: 0, age: 0, cells: [],
+            bounces:3,pierced:19
         }
         world.casts.push(c)
     }
@@ -635,4 +639,92 @@ describe("draft", () => {
         expect(toSpell({ ...newDraft(), element: "lightning", form: "wall" }, "x").form).toBe("beam")
     })
     it("auto name", () => expect(draftName(newDraft(), ["ماء قذيفة 1"])).toBe("ماء قذيفة 2"))
+    it("motion cost", () => {
+        const cost = (motion: string) => parseSpell({ ...make([hit]), motion }).castTime
+        expect(cost("arc")).toBe(9)
+        expect(cost("bounce")).toBe(11)
+        expect(cost("pierce")).toBe(13)
+        expect(() => parseSpell({ ...make([hit]), element: "lightning", form: "beam", motion: "arc" })).toThrow("straight")
+    })
+})
+
+
+function fly(motion: string, wall?: { x: number; width: number }) {
+    const world = new World(320, 180)
+    const p = new Player(40, 90)
+    world.players.push(p)
+    if (wall)
+        for (let y = 0; y < 180; y++)
+            for (let x = wall.x; x < wall.x + wall.width; x++) world.set(x, y, material.stone)
+    const spell = parseSpell({
+        name: "t", element: "water", form: "projectile", startDelay: 0, speed: 3, range: 120, motion,
+        on: { impact: [{ type: "spawn", spread: 1, amount: 100 }], expire: [] },
+    })
+    expect(pressCast(world, spell, p, AIM, 0, 0)).toBe(true)
+    const cast = world.casts[0]!
+    const path: string[] = []
+    for (let k = 0; k < 500 && world.casts.length > 0; k++) {
+        caststep(world)
+        path.push(`${cast.x},${cast.y}`)
+    }
+    return { p, cast, path }
+}
+
+describe("motion", () => {
+    it("arc falls and repeats exactly", () => {
+        const a = fly("arc")
+        expect(a.cast.dy).toBeGreaterThan(0)
+        expect(fly("arc").path).toEqual(a.path)
+    })
+    it("bounce turns back", () => expect(fly("bounce", { x: 100, width: 1 }).cast.bounces).toBe(1))
+    it("pierce crosses a thin wall", () => {
+        const { cast } = fly("pierce", { x: 80, width: 3 })
+        expect(cast.pierced).toBe(3)
+        expect(cast.x).toBeGreaterThan(82)
+    })
+    it("boomerang hits its caster", () => {
+        const { p } = fly("boomerang")
+        expect(p.hp).toBe(new Player(0, 0).hp - 11)
+    })
+    it("motion survives a round trip", () => {
+        const s = toSpell({ ...newDraft(), motion: "arc" }, "x")
+        expect(toSpell(fromSpell(parseSpell(s)), "x")).toEqual(s)
+    })
+})
+
+describe("explode", () => {
+    it("breaks by material", () => {
+        const w = new World(120, 72)
+        w.set(68, 36, material.sand)
+        w.set(52, 36, material.stone) // بعد 8: خارج نصف القطر 5
+        w.set(60, 40, material.stone) // بعد 4: داخله
+        w.set(60, 30, material.wall)
+        explode(w, 60, 36, 10)
+        expect(w.get(68, 36)).toBe(material.empty)
+        expect(w.get(52, 36)).toBe(material.stone)
+        expect(w.get(60, 40)).toBe(material.empty)
+        expect(w.get(60, 30)).toBe(material.wall)
+    })
+    it("damages near players only", () => {
+        const w = new World(120, 72)
+        const near = new Player(60, 30), far = new Player(10, 30)
+        w.players.push(near, far)
+        explode(w, 60, 36, 10)
+        expect(near.hp).toBe(980)
+        expect(far.hp).toBe(1000)
+    })
+})
+
+
+
+
+describe("skycolor", () => {
+    it("لون القمة ولون الأفق", () => {
+        expect(skycolor(0)).toEqual([38, 24, 72])
+        expect(skycolor(HORIZON)).toEqual([255, 184, 104])
+        expect(skycolor(287)).toEqual([255, 184, 104])
+    })
+    it("بين لونين: خليط منهما", () => {
+        expect(skycolor(20)).toEqual([55, 30, 88])
+    })
 })

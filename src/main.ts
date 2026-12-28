@@ -12,16 +12,16 @@ import { Player } from './sim/player';
 import { createHud } from './ui/hud';
 import { AIM, snap8 } from './sim/spells/aim';
 import { createPanel } from './ui/panel';
+import { TICKS_PER_SECOND } from './sim/spells/spell';
+import { generatedesert, makerng } from './sim/generate';
 
-
-
-const Height =180;
-const Width =320;
+const Height = 288;
+const Width = 480;
 
 
 const limitmove =100;
 
-const secend = 1000/120;
+const secend = 1000/TICKS_PER_SECOND;
 
 let accumulator = 0;
 
@@ -30,15 +30,18 @@ let ticks =0;
 const world = new World(Width,Height)
 
 const renderer = new Renderer(world)
+let seed = Date.now() >>> 0   // خارج sim، فهذا مسموح
+let shownseed = seed
 world.scene = w => {
-    
+    shownseed = seed
+    generatedesert(w, seed)
+    seed = makerng(seed)()    // بذرة الجولة التالية
     for (let i = 0; i < w.cells.length; i++) {
         const x = i % Width, y = Math.floor(i / Width)
         if (w.cells[i] === material.lava) w.settemp(x, y, 1200)
         if (w.cells[i] === material.ice) w.settemp(x, y, -300)
     }
     buildgroups(w)
-    
 }
 world.reset()
 let thistime = 0; 
@@ -104,42 +107,44 @@ let stepTotal = 0
 let stepCount = 0
 let stepAvg = 0
 
-buildgroups(world) 
+let stepMax = 0
 
 
-function frame(now:number){
-    if(thistime >= 1){
-        accumulator +=Math.min(limitmove,now - thistime) ;
-        
-        // داخل frame:
+function frame(now: number) {
+    if (thistime >= 1) {
+        accumulator += Math.min(limitmove, now - thistime)
+
         const t0 = performance.now()
         renderer.render(ticks, aim)
-        total += performance.now() - t0
+        total += performance.now() - t0 // وقت الرسم
         frames++
         if (frames === 300) {
-            if (dqt) dqt.textContent = `render: ${(total / 300).toFixed(2)} ms | step: ${stepAvg.toFixed(2)} ms`
+            if (dqt) dqt.textContent = `render: ${(total / 300).toFixed(2)} ms | step: ${stepAvg.toFixed(2)} ms | max: ${stepMax.toFixed(1)} ms | seed ${shownseed}`
             total = 0
             frames = 0
+            stepMax = 0
         }
-        
-        while (accumulator>secend) {
+
+        while (accumulator > secend) {
             updateHud()
             const s0 = performance.now()
             step(world, ticks++)
-            stepTotal += performance.now() - s0
+            const took = performance.now() - s0 // وقت خطوة واحدة
+            stepTotal += took
+            stepMax = Math.max(stepMax, took)
             stepCount++
             if (stepCount === 300) {
                 stepAvg = stepTotal / 300
                 stepTotal = 0
                 stepCount = 0
             }
-            accumulator-=secend;
-            
+            accumulator -= secend
         }
     }
     thistime = now
     requestAnimationFrame(frame)
 }
+
 requestAnimationFrame(frame)
 const rect = document.getElementById("pixel")!.getBoundingClientRect()
 dqt.textContent = `screen ${innerWidth}x${innerHeight} | game ${Math.round(rect.width)}x${Math.round(rect.height)} at ${Math.round(rect.x)},${Math.round(rect.y)}`

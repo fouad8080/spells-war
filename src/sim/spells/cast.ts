@@ -11,11 +11,12 @@ import { AIM, rayNext, snap8 } from "./aim"
 
 
 export const BOLT_FADE = 30
-
+const GRAVITY = 16, GRAVITY_EVERY = 8, MAX_BOUNCES = 3, PIERCE_CELLS = 8
+const BOOMERANG_OVERSHOOT = 8 // يعود متجاوزًا نقطة الخروج حتى يبلغ صاحبه
 
 export type Dir = -1 | 0 | 1
 
-export type Cast = { spell: Spell; owner: Player; x: number; y: number; dx: number, dy: number,ex: number, ey: number; wait: number; traveled: number; sx: number; sy: number; fade: number,age: number; cells: number[] ,paths?: number[][]}
+export type Cast = { spell: Spell; owner: Player; x: number; y: number; dx: number, dy: number,ex: number, ey: number; wait: number; traveled: number; sx: number; sy: number; fade: number,age: number; cells: number[] ,paths?: number[][]; bounces: number; pierced: number}
 export const BEAM_FADE = 10
 
 const CAST_GAP = 30
@@ -54,7 +55,7 @@ export function pressCast(world: World, spell: Spell, owner: Player, dx: number,
     if (owner.mana < cost) return false
     owner.mana -= cost
     owner.castReadyAt = tick + spell.castTime + CAST_GAP
-    world.casts.push({ spell, owner, ...o, dx, dy, wait: spell.castTime + spell.startDelay, traveled: 0, sx: o.x, sy: o.y, fade: 0,age: 0, cells: []})
+    world.casts.push({ spell, owner, ...o, dx, dy, wait: spell.castTime + spell.startDelay, traveled: 0, sx: o.x, sy: o.y, fade: 0,age: 0, cells: [], bounces: 0, pierced: 0})
     return true
 }
 const wallMaterial: Record<Element, materialid> = { water: material.waterwall, fire: material.firewall, earth: material.stone ,lightning: material.empty}
@@ -105,7 +106,7 @@ function strike(world: World, c: Cast, s: Extract<Spell, { form: "beam" }>, tick
         p?.zap(spellCost(s))
     }
     for (const e of s.on.impact) {
-        if ((e.element ?? s.element) === "lightning") electrify(world, paths, e.amount, e.heat ?? 0)
+        if (e.type === "spawn" && (e.element ?? s.element) === "lightning") electrify(world, paths, e.amount, e.heat ?? 0)
         else if (main.hit) spawn(world, main.x, main.y, s.element, e)
     }
     if (!main.hit) for (const e of s.on.expire) spawn(world, main.x, main.y, s.element, e)
@@ -121,18 +122,38 @@ function advance(world: World, c: Cast, tick: number): boolean {
         return wallstep(world, c, s)
     }
     if (s.form === "beam" && s.element === "lightning") { strike(world, c, s, tick); return true }
+        const motion = s.motion ?? "straight"
     const steps = s.form === "beam" ? s.range : s.speed
     if (s.form === "beam") { c.sx = c.x; c.sy = c.y } // بداية الشعاع
-        for (let i = 0; i < steps; i++) {
+    let path: number[] | undefined
+    if (s.form === "beam" && motion !== "straight") c.paths = [path = []]
+    const turnAt = Math.max(1, (s.range >> 1) - BOOMERANG_OVERSHOOT)
+
+    for (let i = 0; i < steps; i++) {
         const n = rayNext(c, c.dx, c.dy)
         const target = playerAt(world, c.x, c.y) ?? playerAt(world, n.x, n.y)
+        let move = true
         if (target || world.get(n.x, n.y) !== material.empty) {
-            target?.damage(spellCost(s))
-            for (const e of s.on.impact) c.cells.push(...spawn(world, c.x, c.y, s.element, e))
-            return true
+            if (!target && motion === "bounce" && c.bounces < MAX_BOUNCES) {
+                const flipX = world.get(n.x, c.y) !== material.empty
+                const flipY = world.get(c.x, n.y) !== material.empty
+                if (flipX || !flipY) c.dx = -c.dx
+                if (flipY || !flipX) c.dy = -c.dy
+                c.bounces++
+                move = false
+            } else if (!target && motion === "pierce" && c.pierced < PIERCE_CELLS && world.isBounds(n.x, n.y)) {
+                c.pierced++
+            } else {
+                target?.damage(spellCost(s))
+                for (const e of s.on.impact) c.cells.push(...spawn(world, c.x, c.y, s.element, e))
+                return true
+            }
         }
-        Object.assign(c, n)
+        if (move) Object.assign(c, n)
         c.traveled++
+        if (motion === "boomerang" && c.traveled === turnAt) { c.dx = -c.dx; c.dy = -c.dy }
+        if (motion === "arc" && c.traveled % GRAVITY_EVERY === 0) c.dy = Math.min(AIM, c.dy + GRAVITY)
+        path?.push(c.y * world.width + c.x)
         if (c.traveled >= s.range) {
             for (const e of s.on.expire) c.cells.push(...spawn(world, c.x, c.y, s.element, e))
             return true

@@ -22,7 +22,7 @@ function sleepfunc(world:World){
     }
 }
 
-export const RESTART_DELAY = 120
+export const RESTART_DELAY = 60
 
 function roundstep(world: World) {
     if (world.restartIn > 0) {
@@ -35,7 +35,12 @@ function roundstep(world: World) {
     world.winner = alive.length === 1 ? alive[0]! : null
     world.restartIn = RESTART_DELAY
 }
-
+const totals: Record<string, number> = {}
+function timed(name: string, fn: () => void) {
+    const t = performance.now()
+    fn()
+    totals[name] = (totals[name] ?? 0) + performance.now() - t
+}
 export function step(world:World,tick:number){
     let chunkid=(x:number,y:number)=>{return y*world.chunksPerRow+ x}
     
@@ -48,7 +53,7 @@ export function step(world:World,tick:number){
         return kindOf[world.get(elementx(chunkx,x),elementy(chunky,y))] === k
     }
     
-    for (let chunky = world.chunksPercol-1; chunky >=0 ; chunky--) {
+    timed("move", () => {for (let chunky = world.chunksPercol-1; chunky >=0 ; chunky--) {
         for (let chunkx = 0; chunkx < world.chunksPerRow; chunkx++) {
 
             if(!world.issleep(chunkid(chunkx,chunky))){
@@ -81,17 +86,23 @@ export function step(world:World,tick:number){
                 }
             }
         }
-    } 
+    } })
     firestep(world, tick);
-    caststep(world,tick)
+    timed("cast", () => caststep(world, tick))
     reactionstep(world,tick);
     chargestep(world);
-    heatstep(world, tick);
-    rebuilddirty(world);
-    solidstepall(world);                 
-    gasstep(world);
+    timed("heat", () => heatstep(world, tick))
+    timed("rebuild", () => rebuilddirty(world))
+    timed("solid", () => solidstepall(world))
+    timed("gas", () => gasstep(world))
     cleargaz(world,tick);
     sleepfunc(world);
     for (const p of world.players) p.update(world)
     roundstep(world)
+    if (tick % 600 === 599) { // كل 5 ثوانٍ لعب
+        const parts = Object.entries(totals).map(([k, v]) => `${k} ${(v / 600).toFixed(2)}`)
+        const awake = world.idle.filter(v => v < 2).length
+        console.log(parts.join(" | "), `| awake ${awake}/${world.idle.length}`)
+        for (const k in totals) totals[k] = 0
+    }
 }

@@ -1,7 +1,11 @@
-import { spellCost, type Element, type Spell, type SpellEffect } from "../sim/spells/spell"
+import { spellCost, type Element, type Spell, type SpellEffect ,type Motion} from "../sim/spells/spell"
+
+
 
 export const ELEMENT_NAMES: Record<Element, string> = { water: "ماء", fire: "نار", earth: "أرض", lightning: "برق" }
 export const FORM_NAMES: Record<Spell["form"], string> = { projectile: "قذيفة", beam: "شعاع", wall: "جدار" }
+export const MOTION_NAMES: Record<Motion, string> = { straight: "مستقيم", arc: "قوس", bounce: "ارتداد", boomerang: "عائد", pierce: "مخترق" }
+
 
 // تحتفظ بكل الحقول، فلا تضيع قيمك عند تبديل الشكل
 export type Draft = {
@@ -9,6 +13,7 @@ export type Draft = {
     speed: number; range: number
     width: number; height: number; distance: number; duration: number
     impact: SpellEffect[]; expire: SpellEffect[]
+    motion: Motion
 }
 export type Field = "speed" | "range" | "width" | "height" | "distance" | "duration" | "startDelay"
 
@@ -19,7 +24,7 @@ export function newDraft(): Draft {
     return {
         name: "", element: "water", form: "projectile", startDelay: 0,
         speed: 3, range: 120, width: 20, height: 3, distance: 20, duration: 90,
-        impact: [newEffect()], expire: [],
+        impact: [newEffect()], expire: [],motion: "straight",
     }
 }
 
@@ -31,6 +36,7 @@ export function fromSpell(s: Spell): Draft {
     } else {
         d.range = s.range
         d.impact = copy(s.on.impact)
+        d.motion = s.motion ?? "straight"
         if (s.form === "projectile") d.speed = s.speed
     }
     return d
@@ -63,8 +69,9 @@ export function toSpell(d: Draft, name: string): Spell {
         }
     }
     const on = { impact: copy(d.impact), expire: copy(d.expire) }
-    if (form === "beam") return { ...base, form, range: d.range, on }
-    return { ...base, form, range: d.range, speed: d.speed, on }
+    const move = d.motion === "straight" || d.element === "lightning" ? {} : { motion: d.motion }
+    if (form === "beam") return { ...base, form, range: d.range, on, ...move }
+    return { ...base, form, range: d.range, speed: d.speed, on, ...move }
 }
 
 export const draftCost = (d: Draft): number => spellCost(toSpell(d, "x"))

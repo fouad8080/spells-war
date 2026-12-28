@@ -1,9 +1,9 @@
-import { palette } from "./palette";
+import { palette , skycolor, backdrop} from "./palette";
 import { World } from "../sim/world";
 import { material, type materialid } from "../sim/material";
 import { PH,PW } from "../sim/player";
 import { BEAM_FADE, BOLT_FADE, type Cast } from "../sim/spells/cast";
-import { type Element } from "../sim/spells/spell";
+import { type Element, type SpellEffect } from "../sim/spells/spell"
 import { AIM } from "../sim/spells/aim"
 
 
@@ -35,7 +35,7 @@ const MAXSPARKS = 300
 const VIEW_W = 213, VIEW_H = 120   // حجم النافذة بالخلايا
 const CAMERA_LAG = 0.08            // نسبة الاقتراب في كل tick
 const DEAD_W = 20, DEAD_H = 12     // منطقة الوسط
-
+const FOG_HIDE = 4   // كلما زاد اختفى اللاعب في ضباب أخف
 // محور واحد: يقترب من الهدف إن تجاوز منطقة الوسط، ولا يخرج عن العالم
 function follow(cam: number, target: number, half: number, max: number): number {
     const d = target - cam
@@ -139,15 +139,23 @@ export class Renderer {
     }
 
     private drawPlayers(tick: number) {
+        const w = this.world.width
+        const gas = this.world.firstgascells
+
         this.world.players.forEach((p, n) => {
             const hit = this.flash[n]! > 0
             const zap = p.shock > 0 && (tick & 4) !== 0
             const r = 255
             const g = hit ? 255 : zap ? 225 : 0
             const b = hit ? 255 : zap ? 240 : 200
+
             for (let dy = 0; dy < PH; dy++)
-                for (let dx = 0; dx < PW; dx++)
-                    this.put(p.x + dx, p.y + dy, r, g, b)
+                for (let dx = 0; dx < PW; dx++) {
+                    const x = p.x + dx, y = p.y + dy
+                    // 256 = ظاهر تمامًا، 0 = مختفٍ
+                    const alpha = 256 - (gas[y * w + x] as number) * FOG_HIDE
+                    if (alpha > 0) this.blend(x, y, r, g, b, alpha)
+                }
         })
     }
 
@@ -241,7 +249,7 @@ export class Renderer {
                 const i = y * w + x              // موضع الخلية في العالم
                 const p = (vy * VIEW_W + vx) * 4 // موضع البكسل في النافذة
                 const id = this.world.cells[i] as materialid
-                const c = palette(id)
+                const c = id === material.empty ? backdrop(vx, vy, this.ox, this.oy) : palette(id)
                 let r = c[0], g = c[1], b = c[2]
 
                 const amp = variation[id] as number
@@ -300,21 +308,23 @@ export class Renderer {
                 : fire[left > 28 ? 0 : left > 14 ? 1 : 3]!
             this.square(x, y, 0, c[0], c[1], c[2])
         }
-        this.drawCasts()
+        this.drawCasts(tick)
         if (aim) this.drawAim(aim.x, aim.y)
         this.drawArrow()
         this.ctx.putImageData(this.imagedata, 0, 0)
     }
-    private drawCasts() {
+    private drawCasts(tick: number) {
         for (const c of this.world.casts) {
             const s = c.spell
             if (s.form === "wall") continue
             if (c.fade > 0) {
-                if (c.paths) this.drawBolt(c)
+                if (s.element === "lightning") this.drawBolt(c)
                 else this.drawBeam(c)
                 continue
             }
-            const sum = (list: { amount: number }[]) => list.reduce((t, e) => t + e.amount, 0)
+            // الانفجار ليس له amount، فنحسب له القوة × القوة ليكبر حجم الكرة مع قوته
+            const sum = (list: SpellEffect[]) =>
+                list.reduce((t, e) => t + (e.type === "explode" ? e.power * e.power : e.amount), 0)
             const amount = Math.max(sum(s.on.impact), sum(s.on.expire))
             const full = Math.max(3, Math.min(20, Math.floor(Math.sqrt(amount))))
 
@@ -322,14 +332,61 @@ export class Renderer {
             const progress = s.castTime > 0 ? Math.min(1, elapsed / s.castTime) : 1
             const size = Math.max(1, Math.round(full * progress))
 
-            const base = elementColor[s.element]
-            const r = size >> 1
-            for (let dy = -r; dy <= r; dy++)
-                for (let dx = -r; dx <= r; dx++) {
-                    if (dx * dx + dy * dy > r * r + r) continue // خارج الدائرة
-                    this.put(c.x + dx, c.y + dy, base[0] + 60, base[1] + 60, base[2] + 60)
-                }
+            this.drawOrb(c, size, tick)
         }
+    }
+    // يمزج اللون مع ما تحته (a من 0 إلى 255)
+    private blend(x: number, y: number, r: number, g: number, b: number, a: number) {
+        const vx = x - this.ox, vy = y - this.oy
+        if (vx < 0 || vx >= VIEW_W || vy < 0 || vy >= VIEW_H) return
+        const p = (vy * VIEW_W + vx) * 4
+        const d = this.imagedata.data
+        d[p] = d[p]! + (((r - d[p]!) * a) >> 8)
+        d[p + 1] = d[p + 1]! + (((g - d[p + 1]!) * a) >> 8)
+        d[p + 2] = d[p + 2]! + (((b - d[p + 2]!) * a) >> 8)
+    }
+
+    private disk(x: number, y: number, r: number, red: number, green: number, blue: number, a: number) {
+        for (let dy = -r; dy <= r; dy++)
+            for (let dx = -r; dx <= r; dx++)
+                if (dx * dx + dy * dy <= r * r + r) this.blend(x + dx, y + dy, red, green, blue, a)
+    }
+
+    private drawOrb(c: Cast, size: number, tick: number) {
+        const element = c.spell.element
+        const [r, g, b] = elementColor[element]
+        const radius = Math.max(1, size >> 1)
+        const moving = c.wait === 0
+
+        if (moving) { // الذيل
+            const len = radius * 3 + 4
+            for (let k = len; k > 0; k -= 2) {
+                const left = 1 - k / len
+                this.disk(c.x - Math.round(c.dx * k / AIM), c.y - Math.round(c.dy * k / AIM),
+                    Math.round(radius * left), r, g, b, Math.round(60 + 140 * left))
+            }
+        }
+        if (element === "earth") {
+            for (let dy = -radius; dy <= radius; dy++)
+                for (let dx = -radius; dx <= radius; dx++) {
+                    if (dx * dx + dy * dy > radius * radius + radius) continue
+                    const s = (noise(dx, dy) >> 3) + (dx + dy < 0 ? 25 : -20)
+                    this.put(c.x + dx, c.y + dy, r + s, g + s, b + s)
+                }
+            return
+        }
+        this.disk(c.x, c.y, radius + 3, r, g, b, 50)
+        this.disk(c.x, c.y, radius + 1, r, g, b, 90)
+        const edge = radius + 1
+        for (let dy = -edge; dy <= edge; dy++)
+            for (let dx = -edge; dx <= edge; dx++) {
+                const flicker = element === "fire" ? ((hash(dx + (tick >> 3), dy) & 3) - 1) * radius : 0
+                if (dx * dx + dy * dy <= radius * radius + flicker) this.put(c.x + dx, c.y + dy, r + 30, g + 30, b + 30)
+            }
+        this.disk(c.x, c.y, radius >> 1, r + 170, g + 170, b + 170, 255)
+
+        if (moving && element === "fire" && Math.random() < 0.4) this.spark(c.x, c.y, FIRE_SPARK)
+        if (moving && element === "water" && Math.random() < 0.2) this.spark(c.x, c.y, DROP_SPARK)
     }
     private drawAim(ax: number, ay: number) {
         const p = this.world.players[0]
@@ -364,7 +421,13 @@ export class Renderer {
         const [r, g, b] = elementColor[c.spell.element]
         const edge = Math.ceil((c.fade * 3) / BEAM_FADE)
         const n = Math.max(1, Math.abs(c.x - c.sx), Math.abs(c.y - c.sy))
+        const w = this.world.width
+        const path = c.paths?.[0] // الشعاع المنحني يحفظ خلاياه
         const line = (size: number, red: number, green: number, blue: number) => {
+            if (path) {
+                for (const i of path) this.square(i % w, Math.floor(i / w), size, red, green, blue)
+                return
+            }
             for (let k = 0; k <= n; k++)
                 this.square(c.sx + Math.round((c.x - c.sx) * k / n),
                     c.sy + Math.round((c.y - c.sy) * k / n), size, red, green, blue)

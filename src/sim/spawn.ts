@@ -4,7 +4,7 @@ import { MIN_HEAT, MAX_HEAT, type Element, type SpellEffect  } from "./spells/sp
 import type { World } from "./world"
 import { placesolid } from "./matrialstep/solidstep"
 import { electrify } from "./spells/bolt"
-
+import { explode } from "./spells/explode"
 
 
 const R = 40;
@@ -55,6 +55,7 @@ function applyheat(world: World, cx: number, cy: number, amount: number, heat: n
 // عنصر التأثير إن وُجد، وإلا عنصر التعويذة
 
 export function spawn(world: World, cx: number, cy: number, element: Element, effect: SpellEffect) {
+    if (effect.type === "explode") { explode(world, cx, cy, effect.power); return [] }
     let left = effect.amount
     const el = effect.element ?? element
     if (el === "lightning") { electrify(world, [{ x: cx, y: cy }], effect.amount, effect.heat ?? 0); return [] }

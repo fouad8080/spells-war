@@ -16,28 +16,31 @@ export function cleargaz(world: World,tick:number) : void{
     }
 }
 // يحسب تدفق زوج واحد (a, b) من الحالة القديمة ويكتب النتيجة في النسخة الجديدة
-  function gasflow(world: World, ax: number, ay: number, bx: number, by: number): void {
-    // خارج الحدود تعيد get جدارًا، فينعكس الغاز دون شرط إضافي
-    if (world.get(ax, ay) !== material.empty || world.get(bx, by) !== material.empty) return
-
+function gasflow(world: World, ax: number, ay: number, bx: number, by: number): void {
     const w = world.width
+    // يمين أو أسفل العالم: كان world.get يعيد جدارًا، والآن نفحصه بأنفسنا
+    if (bx >= w || by >= world.height) return
+
     const a = ay * w + ax
     const b = by * w + bx
-    const ca = world.firstgascells[a] as number   // القديمة
+    const ca = world.firstgascells[a] as number
     const cb = world.firstgascells[b] as number
 
-    const flow = Math.abs(ca - cb) >> 2           // ربع الفرق (عدد صحيح)
+    // الأرخص أولًا: لا تدفق = لا عمل
+    const flow = Math.abs(ca - cb) >> 2
     if (flow === 0) return
 
-    const from = ca > cb ? a : b                  // الأكبر تعطي
-    const to = ca > cb ? b : a                    // الأصغر تأخذ
+    if (world.cells[a] !== material.empty || world.cells[b] !== material.empty) return
+
+    const from = ca > cb ? a : b
+    const to = ca > cb ? b : a
     const next = world.secendgascells
     next[from] = (next[from] as number) - flow
     next[to] = (next[to] as number) + flow
-    
-    if(world.gastype[to] === 0) world.gastype[to] = world.gastype[from]
 
-    world.wake(world.chunkid(ax, ay))             // تدفق: أيقظ القطعتين فقط
+    if (world.gastype[to] === 0) world.gastype[to] = world.gastype[from]!
+
+    world.wake(world.chunkid(ax, ay))
     world.wake(world.chunkid(bx, by))
 }
 
@@ -73,7 +76,6 @@ export function gasstep(world: World): void {
             // أزواج داخل القطعة (ومنها الأزواج نحو يمينها وأسفلها)
             for (let y = y0; y < y0 + ch; y++) {
                 for (let x = x0; x < x0 + cw; x++) {
-                    if (world.get(x, y) !== material.empty && world.getgastype(x, y) !== 0) continue
                     gasflow(world, x, y, x + 1, y)
                     gasflow(world, x, y, x, y + 1)
                 }
